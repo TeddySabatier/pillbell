@@ -1,0 +1,94 @@
+// App shell: picks the theme, routes between pages, wires the clock and the alarm overlay.
+import * as core from './core.js';
+import { THEMES, themeById } from './themes.js';
+
+const $ = s => document.querySelector(s);
+const app = $('#app'), ringEl = $('#ring'), toastEl = $('#toast');
+let theme = null, view = null, route = parseRoute();
+
+// ---------- helpers given to every theme ----------
+let toastT;
+function toast(msg) {
+  toastEl.textContent = msg; toastEl.hidden = false;
+  toastEl.classList.remove('show'); void toastEl.offsetWidth; toastEl.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, 3200);
+}
+const go = hash => { if (location.hash === hash) render(); else location.hash = hash; };
+let installEvt = null;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ctx = {
+  core, THEMES, toast, go, isIOS, standalone, reduceMotion,
+  get route() { return route; },
+  canInstall: () => !!installEvt,
+  install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); },
+  setTheme: async id => { core.setSetting('theme', id); await loadTheme(); render(); }
+};
+
+// ---------- routing ----------
+function parseRoute() {
+  const [, page = 'today', arg = ''] = (location.hash || '#/today').split('/');
+  return { page, arg: decodeURIComponent(arg) };
+}
+const LIVE = new Set(['today', 'meds', 'stats', 'settings', 'themes']);   // re-render when data changes
+// The theme may play a short leave animation (theme.leave) before the next page is drawn.
+let navTok = 0;
+window.addEventListener('hashchange', async () => {
+  const tok = ++navTok, from = app.dataset.page, next = parseRoute();
+  if (theme?.leave && from && from !== next.page) {
+    try { await Promise.race([theme.leave(app, from, next.page), new Promise(r => setTimeout(r, 450))]); } catch (e) { /* draw anyway */ }
+  }
+  if (tok !== navTok) return;
+  route = parseRoute(); render(true);
+});
+
+// ---------- theme loading ----------
+async function loadTheme() {
+  const t = themeById(core.S.settings.theme);
+  if (theme && theme.id === t.id) return;
+  const mod = await import(`../themes/${t.id}/views.js`);
+  theme = mod.default;
+  document.getElementById('theme-css').href = `themes/${t.id}/theme.css`;
+  document.getElementById('theme-fonts').href = theme.fonts || '';
+  document.documentElement.dataset.theme = t.id;
+  document.querySelector('meta[name=theme-color]').content = t.theme;
+}
+
+function render(navigated = false) {
+  if (!theme) return;
+  const page = theme.pages[route.page] ? route.page : 'today';
+  view?.destroy?.();
+  app.dataset.page = page;
+  view = theme.pages[page](app, ctx, route.arg) || null;
+  if (navigated) { window.scrollTo(0, 0); app.focus({ preventScroll: true }); }
+}
+
+// ---------- alarm overlay ----------
+core.setRingHooks({
+  show: items => { ringEl.hidden = false; theme.alarm(ringEl, ctx, items); },
+  hide: () => { ringEl.hidden = true; ringEl.innerHTML = ''; },
+  soft: items => toast(items.length > 1 ? `Pill o'clock: ${items.length} doses` : `Pill o'clock: ${items[0].med.name}`)
+});
+
+core.onChange(() => { if (LIVE.has(app.dataset.page)) render(); });
+
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (LIVE.has(app.dataset.page)) render(); });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('Pillbell is on your home screen'); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && core.ringing.length) { e.preventDefault(); core.snooze(); } });
+
+// ---------- start ----------
+(async function start() {
+  await loadTheme();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => core.scheduleAhead()).catch(() => {});
+  core.handleIncoming();
+  // First launch: show the setup page before anything else.
+  if (!core.S.meds.length && !core.S.settings.onboarded && route.page === 'today') {
+    history.replaceState(null, '', location.pathname + location.search + '#/welcome');
+    route = parseRoute();
+  }
+  render();
+  core.tick();
+  setInterval(() => { if (!core.tick() && app.dataset.page === 'today') view?.tick?.(); }, 10e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { core.tick(); render(); core.scheduleAhead(); } });
+})();

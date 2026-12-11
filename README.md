@@ -1,16 +1,20 @@
 # Pillbell
 
-A small installable web app (PWA) that rings when it's time to take your medication.
+A playful medication reminder that rings at pill o'clock. It is a web app (PWA): install it from the browser, no app store.
 
-- Add medications with times, days and a pill colour.
-- At dose time it rings, vibrates and shows a notification with **Taken** and **Snooze** buttons.
-- A 7-day history shows what you took.
-- Add your schedule to your phone's calendar (`.ics` file) as a backup alarm.
+**Your data stays on your device.** Medications and history live in your browser's storage on that phone. There is no account, no server, and nothing is sent anywhere. Use *Settings → Save a backup* to move to a new phone.
 
-**Privacy:** there is no server and no account. Everything is stored in your browser's local storage on your device. Use *Save a backup* to move your list to another device.
+## Install
 
-**Limits:** browsers pause web apps that are fully closed, so the in-app alarm rings while Pillbell is open or in the background. The calendar export gives you an alarm that works when it's closed.
+- **Android (Chrome):** open the site, then *Install* (or menu ⋮ → *Install app*).
+- **iPhone (Safari):** Share → *Add to Home Screen*, then open it from the icon and allow notifications (iOS 16.4+).
 
-On iPhone, open the site in Safari, tap Share, then *Add to Home Screen*. Notifications only work from the installed app.
+## Good to know
+
+Phones pause web apps that are fully closed, so the alarm is most reliable while Pillbell is open or recently used. For a reminder that always fires, use *Settings → Add to my calendar*: it puts your doses in your phone's calendar with an alert.
+
+## Designs
+
+Pick a look in *Settings → Theme*. Gumball Rx is the first; more are on the way.
 
 Pillbell is a reminder, not medical advice.
