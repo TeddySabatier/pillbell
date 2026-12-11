@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pillbell</title>
+<meta name="description" content="A medication reminder that rings at dose time. Everything is stored on your device.">
+<meta name="theme-color" content="#2443e0">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1030);--alt:light-dark(#f2f4ff,#10163d);--ink:light-dark(#0f1530,#eef1ff);
+--mute:light-dark(#545d82,#a6aedb);--band:light-dark(#2443e0,#1b2fb5);--deep:light-dark(#1a33bd,#14248f);
+--acc:#ffcc33;--btn:light-dark(#2443e0,#4a64ff);--card:light-dark(#ffffff,#161d4b);--line:light-dark(#dde2f6,#2a3270);--miss:light-dark(#d6333a,#ff7b80)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{line-height:1.05;margin:0;font-weight:800}
+h2{font-size:clamp(24px,3.2vw,32px);margin-bottom:18px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:999px;min-height:44px;padding:0 20px;font-weight:700;background:var(--alt);transition:transform .12s}
+button:active{transform:scale(.97)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.primary{background:var(--btn);color:#fff}
+.ghost{background:transparent;box-shadow:inset 0 0 0 2px var(--line)}
+.danger{background:transparent;color:var(--miss);box-shadow:inset 0 0 0 2px currentColor}
+.small{min-height:36px;padding:0 14px;font-size:14px}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:var(--alt)}
+
+/* hero */
+.hero{background:var(--band);color:#fff;position:relative;overflow:hidden;padding-top:max(20px,env(safe-area-inset-top,0px))}
+.hero::before,.hero::after{content:"";position:absolute;border-radius:50%;background:var(--deep);pointer-events:none}
+.hero::before{width:70vmax;height:70vmax;right:-28vmax;top:-30vmax;opacity:.7}
+.hero::after{width:36vmax;height:36vmax;right:8vmax;bottom:-26vmax;background:#2f52ff;opacity:.55}
+.hero .wrap{position:relative;z-index:1}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:clamp(20px,4vw,44px)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px}
+.brand svg{width:30px;height:30px}
+.date{opacity:.85;font-weight:500}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;align-items:center}
+@media(min-width:760px){.hero-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}}
+.lbl{margin:0 0 8px;font-weight:700;opacity:.85}
+.lbl.now{opacity:1;color:var(--acc)}
+#next-title{font-size:clamp(34px,6vw,52px);overflow-wrap:anywhere}
+.when{font-size:clamp(18px,2.4vw,22px);margin:12px 0 0;opacity:.92}
+.hero-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.hero .primary{background:var(--acc);color:#0f1530}
+.hero .ghost{box-shadow:inset 0 0 0 2px rgba(255,255,255,.55);color:#fff}
+.hint{font-size:14px;opacity:.85;margin:14px 0 0;max-width:46ch}
+.pack svg{width:100%;height:auto;display:block;max-width:560px;margin-inline:auto}
+.slot-due{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{stroke-opacity:.25}}
+
+/* today */
+.doses{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.dose{display:grid;grid-template-columns:64px 36px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
+.dose .t{font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}
+.dose .n{font-weight:700;overflow-wrap:anywhere}
+.dose .d{color:var(--mute);font-size:14px}
+.dose .s{font-size:14px;font-weight:700}
+.dose.done{opacity:.62}
+.dose.due{background:light-dark(#fff6d6,#3a3210);box-shadow:inset 0 0 0 2px var(--acc)}
+.dose.missed .s{color:var(--miss)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.link{background:none;min-height:36px;padding:0 6px;color:var(--band);text-decoration:underline;font-weight:700}
+@media(prefers-color-scheme:dark){.link{color:#9fb0ff}}
+@media(max-width:560px){.dose{grid-template-columns:52px 30px minmax(0,1fr)}.dose .acts{grid-column:1/-1;justify-content:flex-start}}
+.empty{padding:28px;border-radius:22px;background:var(--alt);display:grid;gap:12px;justify-items:start}
+.empty p{margin:0;color:var(--mute);max-width:56ch}
+
+/* meds */
+.sec-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.sec-head h2{margin:0}
+.meds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
+.med{background:var(--card);border-radius:22px;padding:18px;display:grid;gap:10px;box-shadow:inset 0 0 0 1px var(--line)}
+.med-top{display:flex;gap:12px;align-items:center}
+.med h3{font-size:20px;overflow-wrap:anywhere}
+.med .d{color:var(--mute);font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--alt);border-radius:999px;padding:4px 12px;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
+.med .notes{font-size:14px;color:var(--mute);margin:0}
+
+/* week */
+.week{display:grid;gap:8px;max-width:760px}
+.wk{display:grid;grid-template-columns:92px minmax(0,1fr) 56px;align-items:center;gap:12px;font-size:15px}
+.bar{height:16px;border-radius:999px;background:var(--alt);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
+.bar i{display:block;height:100%;background:var(--band);border-radius:999px}
+.bar.full i{background:var(--acc)}
+.wk b{text-align:end;font-variant-numeric:tabular-nums}
+
+/* settings */
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.panel{background:var(--card);border-radius:22px;padding:20px;display:grid;gap:14px;align-content:start;box-shadow:inset 0 0 0 1px var(--line)}
+.panel h3{font-size:19px}
+.panel p{margin:0;color:var(--mute);font-size:15px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+label{font-weight:700;font-size:15px}
+select,input[type=text],input[type=time],textarea{font-size:16px;min-height:44px;padding:8px 12px;border-radius:12px;border:2px solid var(--line);background:var(--bg);width:100%}
+select{width:auto}
+.field{display:grid;gap:6px}
+.foot{font-size:14px;color:var(--mute);text-align:center}
+.foot p{margin:0 auto;max-width:70ch}
+
+/* dialog */
+dialog{border:0;border-radius:26px;padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--bg);color:var(--ink);box-shadow:0 30px 80px rgba(5,10,40,.45)}
+dialog::backdrop{background:rgba(8,14,50,.55)}
+#form{padding:24px;display:grid;gap:16px}
+fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}
+legend{font-weight:700;font-size:15px;padding:0;margin-bottom:8px}
+.times{display:grid;gap:8px}
+.trow{display:flex;gap:8px}
+.trow input{flex:1}
+.days{display:flex;flex-wrap:wrap;gap:6px}
+.days label,.swatches label{position:relative}
+.days input,.swatches input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.days span{display:grid;place-items:center;min-width:48px;height:44px;border-radius:999px;background:var(--alt);font-weight:700;font-size:14px;padding:0 10px}
+.days input:checked+span{background:var(--btn);color:#fff}
+.days input:focus-visible+span,.swatches input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
+.swatches{display:flex;gap:10px;flex-wrap:wrap}
+.swatches span{display:block;width:44px;height:44px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(0,0,0,.15)}
+.swatches input:checked+span{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--band)}
+.dlg-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.dlg-actions .sp{flex:1}
+
+/* ringing */
+.ring{position:fixed;inset:0;z-index:50;background:var(--band);color:#fff;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top,0px)) 20px max(24px,env(safe-area-inset-bottom,0px));overflow:auto}
+.ring[hidden]{display:none}
+.ring-in{width:min(520px,100%);display:grid;gap:22px;text-align:center;justify-items:center}
+.bell{width:150px;height:150px}
+.bell g{transform-origin:75px 30px;animation:shake .9s ease-in-out infinite}
+@keyframes shake{0%,100%{transform:rotate(0)}20%{transform:rotate(14deg)}40%{transform:rotate(-12deg)}60%{transform:rotate(8deg)}80%{transform:rotate(-5deg)}}
+.ring h2{font-size:clamp(34px,7vw,52px);margin:0}
+.ring-list{list-style:none;margin:0;padding:0;display:grid;gap:10px;width:100%}
+.ring-list li{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.12);border-radius:20px;padding:12px 14px;text-align:start}
+.ring-list .n{font-weight:800;font-size:19px;overflow-wrap:anywhere}
+.ring-list .d{opacity:.85;font-size:15px}
+.ring-list .grow{flex:1}
+.ring .primary{background:var(--acc);color:#0f1530;font-size:18px;min-height:52px}
+.ring .ghost{box-shadow:inset 0 0 0 2px rgba(255,255,255,.6);color:#fff}
+.ring-foot{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.toast{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:700;z-index:60;max-width:calc(100vw - 32px)}
+.toast[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band hero">
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(-40 32 32)"><rect x="8" y="20" width="48" height="24" rx="12" fill="#fff"/><path d="M32 20H20a12 12 0 0 0 0 24h12z" fill="#ffcc33"/></g></svg>Pillbell</div>
+      <div class="date" id="today-date"></div>
+    </div>
+    <div class="hero-grid">
+      <div>
+        <p class="lbl" id="next-lbl">Next dose</p>
+        <h1 id="next-title">Pillbell</h1>
+        <p class="when" id="next-when">Your medication reminder.</p>
+        <div class="hero-actions" id="setup"></div>
+        <p class="hint" id="hint"></p>
+      </div>
+      <div class="pack" id="pack" aria-hidden="true"></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="band">
+    <div class="wrap">
+      <h2>Today</h2>
+      <ol class="doses" id="doses"></ol>
+    </div>
+  </section>
+
+  <section class="band alt">
+    <div class="wrap">
+      <div class="sec-head"><h2>Medications</h2><button class="primary" id="add">Add medication</button></div>
+      <div class="meds" id="meds"></div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>Last 7 days</h2>
+      <div class="week" id="week"></div>
+    </div>
+  </section>
+
+  <section class="band alt">
+    <div class="wrap">
+      <h2>Alarm and data</h2>
+      <div class="grid2">
+        <div class="panel">
+          <h3>Alarm</h3>
+          <div class="row">
+            <div class="field"><label for="s-sound">Sound</label>
+              <select id="s-sound"><option value="chime">Chime</option><option value="beeper">Beeper</option><option value="gentle">Gentle rise</option></select></div>
+            <div class="field"><label for="s-snooze">Snooze</label>
+              <select id="s-snooze"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="30">30 min</option></select></div>
+          </div>
+          <div class="row"><button class="ghost" id="test">Test the alarm</button><button class="ghost" id="notif-btn">Allow notifications</button></div>
+          <p>Pillbell rings for two minutes, then again after the snooze time until you answer.</p>
+        </div>
+        <div class="panel">
+          <h3>When the app is closed</h3>
+          <p>Phones pause web apps that are fully closed, so the in-app alarm needs Pillbell open or in the background. For a backup alarm that always fires, add your schedule to your phone's calendar. The file is made on this device.</p>
+          <div class="row"><button class="ghost" id="ics">Add schedule to calendar</button></div>
+        </div>
+        <div class="panel">
+          <h3>Your data</h3>
+          <p>Everything stays in this browser on this device. Nothing is sent anywhere. Keep a backup file if you change phones.</p>
+          <div class="row">
+            <button class="ghost" id="export">Save a backup</button>
+            <button class="ghost" id="import-btn">Restore</button>
+            <input type="file" id="import" accept="application/json,.json" hidden>
+            <button class="danger" id="wipe">Erase all</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="band foot"><p>Pillbell is a reminder, not medical advice. Follow your prescriber's instructions. No accounts, no tracking: your list never leaves this device.</p></footer>
+
+<dialog id="dlg">
+  <form id="form">
+    <h2 id="dlg-title" style="margin:0">Add medication</h2>
+    <div class="field"><label for="f-name">Name</label><input type="text" id="f-name" required maxlength="60" autocomplete="off" placeholder="Metformin"></div>
+    <div class="field"><label for="f-dose">Dose</label><input type="text" id="f-dose" maxlength="60" autocomplete="off" placeholder="1 tablet, 500 mg"></div>
+    <fieldset><legend>Times</legend><div class="times" id="f-times"></div><div><button type="button" class="ghost small" id="f-addtime">Add a time</button></div></fieldset>
+    <fieldset><legend>Days</legend><div class="days" id="f-days"></div></fieldset>
+    <fieldset><legend>Pill colour</legend><div class="swatches" id="f-colors"></div></fieldset>
+    <div class="field"><label for="f-notes">Notes</label><textarea id="f-notes" rows="2" maxlength="200" placeholder="With food"></textarea></div>
+    <div class="dlg-actions"><button type="button" class="danger" id="f-del">Delete</button><span class="sp"></span><button type="button" class="ghost" id="f-cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<div class="ring" id="ring" hidden role="alertdialog" aria-modal="true" aria-labelledby="ring-title">
+  <div class="ring-in">
+    <svg class="bell" viewBox="0 0 150 150" aria-hidden="true">
+      <ellipse cx="75" cy="138" rx="44" ry="7" fill="#0f1f8f" opacity=".5"/>
+      <g><path d="M75 18c-26 0-40 20-40 46v22l-12 18h104l-12-18V64c0-26-14-46-40-46z" fill="#ffcc33"/>
+      <path d="M75 18c-26 0-40 20-40 46v22l-12 18h52z" fill="#ffe27a"/>
+      <circle cx="75" cy="16" r="7" fill="#ffcc33"/><circle cx="75" cy="116" r="12" fill="#fff"/></g>
+    </svg>
+    <h2 id="ring-title">Time for your medication</h2>
+    <ul class="ring-list" id="ring-list"></ul>
+    <div class="ring-foot"><button class="ghost" id="r-snooze">Snooze</button><button class="ghost" id="r-skip">Skip</button></div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
