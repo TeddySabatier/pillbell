@@ -949,9 +949,9 @@ function formPage(el, id, re) {
     } else if (act === 'addconfirm') {
       session = null; addTime($('#f-addtime').value); show('[data-addrow]', false); $('[data-act="addtime"]')?.focus();
     } else if (act === 'dec' || act === 'inc') {
-      const [lo, hi, st] = F.every.unit === 'h' ? [1, 12, 1] : [15, 120, 15];
+      const [lo, hi, st] = F.every.unit === 'h' ? [1, 12, 1] : [5, 240, 5];
       const n = F.every.n + (act === 'inc' ? st : -st);
-      F.every.n = Math.min(hi, Math.max(lo, F.every.unit === 'm' ? Math.round(n / 15) * 15 || 15 : n));
+      F.every.n = Math.min(hi, Math.max(lo, F.every.unit === 'm' ? Math.round(n / 5) * 5 || 5 : n));
       edited();
     } else if (act === 'unit') {
       F.every = F.every.unit === 'h' ? { n: 30, unit: 'm' } : { n: 2, unit: 'h' }; edited();

@@ -95,7 +95,7 @@ export function timesOf(m) {
   if (m.mode !== 'every') return m.times;
   const step = m.every.unit === 'h' ? m.every.n * 60 : m.every.n;
   const out = [];
-  for (let t = toMin(m.from); t <= toMin(m.until) && out.length < 48; t += Math.max(5, step)) out.push(fromMin(t));
+  for (let t = toMin(m.from); t <= toMin(m.until) && out.length < 288; t += Math.max(5, step)) out.push(fromMin(t));
   return out;
 }
 export const isGraduated = (m, today = ymd(new Date())) => !!m.end && m.end < today;

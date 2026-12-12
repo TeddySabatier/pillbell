@@ -1,4 +1,4 @@
-const V = 'pillbell-v3-1';
+const V = 'pillbell-v3-2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js',
