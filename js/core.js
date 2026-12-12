@@ -325,7 +325,7 @@ export function removeMed(id) {
 }
 export function setPaused(id, paused) { const m = medById(id); if (m) { m.paused = paused; save(); } }
 export function setSetting(k, v) { S.settings[k] = v; save(); }
-export function wipe() { S = fresh(); ringing = []; stopRing(); save(); }
+export function wipe() { const theme = S.settings.theme; S = fresh(); S.settings.theme = theme; ringing = []; stopRing(); save(); }   // keeps the chosen look
 
 // ---------- sound ----------
 let ac = null, master = null;
@@ -386,7 +386,7 @@ function ring(keys, { test = false } = {}) {
   ringStart = Date.now();
   ringSeconds = test ? 8 : loud.some(d => d.med.ringUntil !== false) ? 300 : 60;
   startSound(ringSeconds);
-  navigator.vibrate?.([400, 200, 400, 200, 800]);
+  if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([400, 200, 400, 200, 800]);   // browsers refuse before a first tap
   notify(loud.map(d => d.key), { silent: false });
   clearInterval(blink);
   blink = setInterval(() => { document.title = document.title === baseTitle ? "It's pill o'clock" : baseTitle; }, 1000);
@@ -396,7 +396,7 @@ function ring(keys, { test = false } = {}) {
 export function stopRing() {
   stopSound();
   clearInterval(blink); document.title = baseTitle;
-  navigator.vibrate?.(0);
+  if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(0);
   ringHooks.hide();
 }
 export function testAlarm() { unlock(); ring(['test'], { test: true }); }

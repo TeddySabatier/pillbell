@@ -1,8 +1,8 @@
-const V = 'pillbell-v2-4';
+const V = 'pillbell-v3-1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js',
-  'themes/gumball/theme.css', 'themes/gumball/views.js',
+  ...['gumball', 'lidbox', 'strike', 'popsheet', 'sunarc', 'dailydose'].flatMap(t => [`themes/${t}/theme.css`, `themes/${t}/views.js`]),
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/badge-96.png'
 ];
 
