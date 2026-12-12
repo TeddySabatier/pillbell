@@ -7,6 +7,8 @@ export const WINDOW = 2 * 3600e3;   // a dose can still ring up to 2 h after its
 export const COLORS = ['#FF9A52', '#FFD84A', '#7CCBFF', '#B79CFF', '#FF8FC7', '#7FE0A8', '#FF6B6B', '#FFFFFF'];
 export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const FORMS = ['Tablet', 'Capsule', 'Liquid', 'Drops'];
+export const UNITS = ['mg', 'mcg', 'g', 'ml', 'IU', 'tablet', 'capsule', 'drop', 'puff'];
+export const GAPS = [0, 120, 180, 240, 360, 480, 720, 1440];   // minimum minutes between doses
 
 export const pad = n => String(n).padStart(2, '0');
 export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -18,19 +20,29 @@ const toMin = t => { const [h, m] = String(t).split(':').map(Number); return (h 
 const fromMin = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 
 // ---------- state ----------
-const fresh = () => ({ meds: [], log: {}, snooze: {}, rung: {}, settings: { theme: 'gumball', sound: 'chime', snooze: 10 } });
+const fresh = () => ({ meds: [], log: {}, extra: [], snooze: {}, rung: {}, settings: { theme: 'gumball', sound: 'chime', snooze: 10 } });
 
 export function normalizeMed(m) {
   const days = Array.isArray(m.days) ? m.days.map(Number).filter(d => d >= 0 && d < 7) : [0, 1, 2, 3, 4, 5, 6];
   const times = Array.isArray(m.times) ? m.times.filter(t => /^\d\d:\d\d$/.test(t)) : ['08:00'];
+  // amount + unit; older meds only had free text like "500 mg", so read the number out of it
+  let amount = Number(m.amount) > 0 ? Number(m.amount) : 0, unit = UNITS.includes(m.unit) ? m.unit : '';
+  if (!amount && !m.unit) {
+    const g = String(m.dose || '').match(/^\s*(\d+(?:[.,]\d+)?)\s*(mg|mcg|g|ml|IU|tablets?|capsules?|drops?|puffs?)\s*$/i);
+    if (g) { amount = Number(g[1].replace(',', '.')); unit = UNITS.find(u => g[2].toLowerCase().startsWith(u.toLowerCase())) || ''; }
+  }
   return {
     id: String(m.id || uid()),
     name: String(m.name || '').slice(0, 60),
-    dose: String(m.dose || '').slice(0, 60),
+    dose: amount ? amountText(amount, unit || 'mg') : String(m.dose || '').slice(0, 60),
     note: String(m.note ?? m.notes ?? '').slice(0, 120),
     form: FORMS.includes(m.form) ? m.form : 'Tablet',
     color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color.toUpperCase() : COLORS[0],
-    mode: m.mode === 'every' ? 'every' : 'times',
+    amount: Math.round(amount * 1000) / 1000,
+    unit: unit || 'mg',
+    maxDay: Number(m.maxDay) > 0 ? Number(m.maxDay) : 0,
+    minGap: GAPS.includes(Number(m.minGap)) ? Number(m.minGap) : 0,
+    mode: ['every', 'asneeded'].includes(m.mode) ? m.mode : 'times',
     times: times.length ? [...new Set(times)].sort() : ['08:00'],
     every: { n: Math.max(1, Number(m.every?.n) || 4), unit: m.every?.unit === 'm' ? 'm' : 'h' },
     from: /^\d\d:\d\d$/.test(m.from) ? m.from : '08:00',
@@ -49,11 +61,13 @@ function load() {
     const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD_KEY));
     if (s && Array.isArray(s.meds)) {
       const f = fresh();
-      return { ...f, ...s, meds: s.meds.map(normalizeMed), log: migrateLog(s.log || {}), settings: { ...f.settings, ...(s.settings || {}) } };
+      return { ...f, ...s, meds: s.meds.map(normalizeMed), log: migrateLog(s.log || {}), extra: cleanExtra(s.extra), settings: { ...f.settings, ...(s.settings || {}) } };
     }
   } catch (e) { /* start fresh */ }
   return fresh();
 }
+const cleanExtra = x => (Array.isArray(x) ? x : []).filter(e => e && typeof e.id === 'string' && Number(e.t) > 0)
+  .map(e => ({ id: e.id, t: Number(e.t), a: Number(e.a) > 0 ? Number(e.a) : 0 }));
 // v1 stored {key: {s, t}} with the same key format; keep as is.
 const migrateLog = log => log;
 
@@ -69,6 +83,7 @@ if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 (function prune() {
   const cut = ymd(addDays(new Date(), -120)), keep = ymd(addDays(new Date(), -1));
   for (const k of Object.keys(S.log)) if (k.slice(0, 10) < cut) delete S.log[k];
+  S.extra = S.extra.filter(e => ymd(new Date(e.t)) >= cut);
   for (const o of [S.rung, S.snooze]) for (const k of Object.keys(o)) if (k.slice(0, 10) < keep) delete o[k];
   localStorage.setItem(KEY, JSON.stringify(S));
 })();
@@ -76,6 +91,7 @@ if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 // ---------- schedule ----------
 export const medById = id => S.meds.find(m => m.id === id);
 export function timesOf(m) {
+  if (m.mode === 'asneeded') return [];
   if (m.mode !== 'every') return m.times;
   const step = m.every.unit === 'h' ? m.every.n * 60 : m.every.n;
   const out = [];
@@ -139,6 +155,7 @@ export function daysText(days) {
   return [1, 2, 3, 4, 5, 6, 0].filter(d => days.includes(d)).map(d => DAYS[d]).join(', ');
 }
 export function scheduleText(m) {
+  if (m.mode === 'asneeded') return 'As needed';
   if (m.mode === 'every') {
     const u = m.every.unit === 'h' ? (m.every.n === 1 ? 'hour' : `${m.every.n} hours`) : `${m.every.n} min`;
     return `Every ${u}, ${m.from} to ${m.until}`;
@@ -181,6 +198,90 @@ export function streak(now = new Date()) {
   return n;
 }
 
+// ---------- amounts and limits ----------
+// function declarations: normalizeMed uses amountText while the saved data loads
+function num(n) { return String(Math.round(n * 1000) / 1000); }
+function plural(n, u) { return ['tablet', 'capsule', 'drop', 'puff'].includes(u) && n !== 1 ? u + 's' : u; }
+export function amountText(n, u) { return `${num(n)} ${plural(n, u)}`; }
+export const doseText = m => (m.amount ? amountText(m.amount, m.unit) : m.dose);
+export const hasLimits = m => !!(m.maxDay || m.minGap);
+export const gapText = min => (min % 60 ? `${min} min` : `${min / 60} h`);
+export function limitText(m) {
+  const p = [];
+  if (m.maxDay) p.push(`Max ${amountText(m.maxDay, m.unit)} a day`);
+  if (m.minGap) p.push(`${gapText(m.minGap)} apart`);
+  return p.join(', ');
+}
+// Everything actually taken of a medication: scheduled doses marked taken (at the moment they were
+// marked) plus as-needed takes. Each entry is {t, a, key?, extra?}.
+export function intakes(id) {
+  const m = medById(id), out = [];
+  for (const [k, v] of Object.entries(S.log)) if (v.s === 'taken' && k.split('|')[1] === id) out.push({ t: v.t || +info(k)?.due || 0, a: m?.amount || 0, key: k });
+  for (const e of S.extra) if (e.id === id) out.push({ t: e.t, a: e.a, extra: true });
+  return out.sort((x, y) => x.t - y.t);
+}
+// What taking one more dose now would mean. ok is false when it breaks max-per-day (rolling 24 h)
+// or the minimum gap; nextOk is when one more dose fits both again.
+export function checkTake(id, { now = Date.now(), amt, skipKey } = {}) {
+  const m = medById(id);
+  if (!m) return { ok: true, problems: [] };
+  amt = amt ?? m.amount;
+  const list = intakes(id).filter(x => (!skipKey || x.key !== skipKey) && x.t <= now);
+  const day = list.filter(x => now - x.t < 864e5), used = day.reduce((s, x) => s + x.a, 0), last = list[list.length - 1] || null;
+  const problems = []; let nextOk = now;
+  if (m.maxDay && m.amount) {
+    const after = used + amt;
+    if (after > m.maxDay + 1e-9) {
+      problems.push({ type: 'max', used, after, max: m.maxDay });
+      let left = after;   // drop the oldest takes until the new one fits
+      for (const x of day) { left -= x.a; if (left <= m.maxDay + 1e-9) { nextOk = Math.max(nextOk, x.t + 864e5); break; } }
+    }
+  }
+  if (m.minGap && last && now - last.t < m.minGap * 60e3) {
+    problems.push({ type: 'gap', last: last.t, gap: m.minGap, next: last.t + m.minGap * 60e3 });
+    nextOk = Math.max(nextOk, last.t + m.minGap * 60e3);
+  }
+  return { ok: !problems.length, problems, used, max: m.maxDay, amount: amt, unit: m.unit, last: last?.t || null, nextOk: problems.length ? nextOk : now };
+}
+// Does a planned schedule fit the limits? Works on form data before saving.
+export function planCheck(data) {
+  const m = normalizeMed(data), times = timesOf(m).map(toMin).sort((a, b) => a - b), out = [];
+  if (!times.length) return out;
+  if (m.maxDay && m.amount && times.length * m.amount > m.maxDay + 1e-9)
+    out.push({ type: 'max', count: times.length, amount: m.amount, total: times.length * m.amount, max: m.maxDay, unit: m.unit });
+  if (m.minGap) {
+    let worst = null;
+    times.forEach((t, i) => {
+      const nx = i + 1 < times.length ? times[i + 1] : times[0] + 1440;
+      if (times.length === 1 && m.minGap <= 1440) return;
+      const g = nx - t;
+      if (g < m.minGap && (!worst || g < worst.g)) worst = { g, a: fromMin(t), b: fromMin(nx % 1440) };
+    });
+    if (worst) out.push({ type: 'gap', from: worst.a, to: worst.b, apart: worst.g, gap: m.minGap });
+  }
+  return out;
+}
+// A schedule that respects the limits, spread across the day between from and until (waking hours).
+export function suggestTimes(data, from = '08:00', until = '22:00') {
+  const m = normalizeMed(data), a = toMin(from), b = Math.max(a, toMin(until)), span = b - a;
+  let n = m.mode === 'times' ? m.times.length : timesOf(m).length;
+  if (m.maxDay && m.amount) n = Math.min(n, Math.floor(m.maxDay / m.amount + 1e-9));
+  if (m.minGap) {
+    n = Math.min(n, Math.floor(span / m.minGap) + 1);
+    if (n > 1 && 1440 - span < m.minGap) n = Math.min(n, Math.floor(1440 / m.minGap));   // overnight gap too
+  }
+  n = Math.max(1, n);
+  if (n === 1) return [fromMin(a)];
+  const step = span / (n - 1);
+  return [...new Set(Array.from({ length: n }, (_, i) => fromMin(Math.round((a + i * step) / 5) * 5)))];
+}
+export function takeExtra(id, amt) {
+  const m = medById(id); if (!m) return;
+  S.extra.push({ id, t: Date.now(), a: amt ?? m.amount });
+  save();
+}
+export function undoExtra(id, t) { S.extra = S.extra.filter(e => !(e.id === id && e.t === t)); save(); }
+
 // ---------- actions ----------
 export function answer(key, s) {
   if (key !== 'test') S.log[key] = { s, t: Date.now() };
@@ -217,6 +318,7 @@ export function upsertMed(data, id) {
 }
 export function removeMed(id) {
   S.meds = S.meds.filter(m => m.id !== id);
+  S.extra = S.extra.filter(e => e.id !== id);
   ringing = ringing.filter(k => !k.includes(`|${id}|`));
   if (!ringing.length) stopRing();
   save();
@@ -395,7 +497,7 @@ export function exportIcs() {
   return true;
 }
 export function exportBackup() {
-  download(`pillbell-backup-${ymd(new Date())}.json`, JSON.stringify({ app: 'pillbell', v: 2, meds: S.meds, log: S.log, settings: S.settings }, null, 2), 'application/json');
+  download(`pillbell-backup-${ymd(new Date())}.json`, JSON.stringify({ app: 'pillbell', v: 2, meds: S.meds, log: S.log, extra: S.extra, settings: S.settings }, null, 2), 'application/json');
 }
 export async function importBackup(file) {
   const s = JSON.parse(await file.text());
@@ -404,23 +506,30 @@ export async function importBackup(file) {
   if (s.log && typeof s.log === 'object') {
     for (const [k, v] of Object.entries(s.log)) if (/^\d{4}-\d\d-\d\d\|[\w-]+\|\d\d:\d\d$/.test(k) && v && ['taken', 'skipped'].includes(v.s)) log[k] = { s: v.s, t: Number(v.t) || 0 };
   }
-  S = { ...fresh(), meds: s.meds.map(normalizeMed), log, settings: { ...fresh().settings, ...(s.settings && typeof s.settings === 'object' ? { theme: String(s.settings.theme || 'gumball'), sound: SOUNDS[s.settings.sound] ? s.settings.sound : 'chime', snooze: [5, 10, 15, 30].includes(+s.settings.snooze) ? +s.settings.snooze : 10 } : {}) } };
+  S = { ...fresh(), meds: s.meds.map(normalizeMed), log, extra: cleanExtra(s.extra), settings: { ...fresh().settings, ...(s.settings && typeof s.settings === 'object' ? { theme: String(s.settings.theme || 'gumball'), sound: SOUNDS[s.settings.sound] ? s.settings.sound : 'chime', snooze: [5, 10, 15, 30].includes(+s.settings.snooze) ? +s.settings.snooze : 10 } : {}) } };
   save();
 }
 
 // ---------- service worker messages / URL actions ----------
 const validKey = k => /^\d{4}-\d\d-\d\d\|[\w-]+\|\d\d:\d\d$/.test(k || '') && info(k);
+// "Gulped it" from a notification: log it, unless it breaks the dose limits; then show the alarm
+// screen (which explains the limit) so the person decides with the facts in front of them.
+function takeFromOutside(key) {
+  const i = info(key);
+  if (i && hasLimits(i.med) && !checkTake(i.med.id).ok) { if (!ringing.includes(key)) ring([key]); return; }
+  answer(key, 'taken');
+}
 export function handleIncoming() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', e => {
       const { type, key } = e.data || {};
       if (!validKey(key)) return;
-      if (type === 'taken') answer(key, 'taken');
+      if (type === 'taken') takeFromOutside(key);
       else if (type === 'snooze') snooze([key]);
     });
   }
   const q = new URLSearchParams(location.search);
-  if (validKey(q.get('taken'))) answer(q.get('taken'), 'taken');
+  if (validKey(q.get('taken'))) takeFromOutside(q.get('taken'));
   if (validKey(q.get('snooze'))) { S.snooze[q.get('snooze')] = Date.now() + S.settings.snooze * 60e3; save(); }
   if ([...q.keys()].length) history.replaceState(null, '', location.pathname + location.hash);
 }

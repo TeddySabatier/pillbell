@@ -1,4 +1,4 @@
-const V = 'pillbell-v2-2';
+const V = 'pillbell-v2-4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js',
@@ -7,7 +7,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -16,7 +16,7 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 
-// Stale-while-revalidate: opens instantly offline, picks up updates on the next visit.
+// Works offline from the cache; online it always serves the current version.
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -24,13 +24,17 @@ self.addEventListener('fetch', e => {
   const font = url.host === 'fonts.googleapis.com' || url.host === 'fonts.gstatic.com';
   if (url.origin !== location.origin && !font) return;
   const key = req.mode === 'navigate' ? 'index.html' : req;
+  // App files: network first, so an update never mixes old and new files; the cache is the offline
+  // fallback (and a 3 s timeout keeps a bad connection from hanging the app). Fonts: cache first.
   e.respondWith(caches.open(V).then(async c => {
     const hit = await c.match(key, { ignoreSearch: true });
-    const net = fetch(req).then(r => {
+    const net = fetch(req, font ? {} : { cache: 'no-cache' }).then(r => {
       if (r.ok || r.type === 'opaque') c.put(key, r.clone());
       return r;
-    }).catch(() => hit);
-    return hit || net;
+    });
+    if (font && hit) return hit;
+    if (!hit) return net;
+    return Promise.race([net.catch(() => hit), new Promise(res => setTimeout(() => res(hit), 3000))]);
   }));
 });
 

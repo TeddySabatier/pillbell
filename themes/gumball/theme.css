@@ -1,5 +1,5 @@
 /* Gumball Rx: the first Pillbell theme. Source of truth: DESIGN-SPEC.md + artboards G01-G06. */
-:root{
+:root{ --g-mint:#7FE0A8;
   --cream:#FFF5E8; --paper:#FFFFFF; --glass:#E9F6FF; --tint-red:#FDECEA;
   --ink:#1D2340; --ink-2:#3A4166; --ink-3:#5A5F78; --ink-on-dark:#C9CDE6;
   --red:#E63B2E; --red-deep:#C42A1E; --red-text:#A8231A; --yellow:#F2B84B;
@@ -441,6 +441,137 @@ button{font-family:inherit}
 .al-result__x{margin:6px 0 16px;font-size:16px;font-weight:600;overflow-wrap:anywhere}
 .al-result .btn{width:100%}
 .al-result button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
+
+/* ======================= LIMITS + AS NEEDED ======================= */
+/* --- form: amount + unit --- */
+.two--amt > *:last-child{flex:1}
+.select{position:relative;display:block}
+.select select{padding-right:36px;cursor:pointer}
+.select::after{content:'';position:absolute;right:16px;top:50%;width:9px;height:9px;margin-top:-7px;border:solid var(--ink);border-width:0 3px 3px 0;transform:rotate(45deg);pointer-events:none}
+select.input:disabled,.input:disabled{background:var(--cream);border-color:var(--rule-2);color:var(--ink-3)}
+
+/* --- form: safety limits section --- */
+.lims{margin-top:18px;background:#fff;border:var(--line-l) solid var(--ink);border-radius:18px}
+.lims__hd{width:100%;min-height:60px;display:flex;align-items:center;gap:12px;padding:8px 14px;background:none;border:0;border-radius:15px;cursor:pointer;text-align:left;color:var(--ink)}
+.lims__t{flex:1;min-width:0;font:700 16px/1.25 var(--font-body)}
+.lims__t small{display:block;font-weight:500;font-size:13px;color:var(--ink-2);overflow-wrap:anywhere}
+.lims__chev{width:20px;height:20px;flex-shrink:0;fill:none;stroke:var(--ink);stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s var(--ease-soft)}
+.lims__hd[aria-expanded="true"] .lims__chev{transform:rotate(180deg)}
+.lims__body{padding:2px 14px 14px;border-top:2px dashed var(--rule)}
+.lims__body:not([hidden]){animation:rise .3s var(--ease-soft) both}
+.lims__body .help:first-child{padding-top:10px}
+.lims__max{display:flex;align-items:center;gap:10px}
+.lims__max .input{flex:0 0 120px}
+.lims__unit{font:700 15px/1.25 var(--font-body);color:var(--ink-2)}
+.lims__gap{border:0;margin:0;padding:0;min-width:0}
+.lims__gap legend{padding:0}
+.gapchips{margin-top:0}
+.gapchips .chip{min-width:56px;justify-content:center;font-size:15px}
+.gapchips .chip:has(input:checked){background:var(--ink);color:var(--cream)}
+.gapchips .chip:has(input:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
+
+/* --- form: schedule check card --- */
+.chk{margin-top:12px;padding:12px 14px;background:#fff;border:var(--line-l) solid var(--red-deep);border-radius:16px;box-shadow:0 4px 0 var(--red-deep)}
+.chk__hd{display:flex;align-items:flex-start;gap:10px}
+.chk__ic{width:26px;height:26px;flex-shrink:0;border-radius:50%;background:var(--red-deep);color:#fff;display:inline-flex;align-items:center;justify-content:center;font:400 15px/1 var(--font-display)}
+.chk__t{font:700 16px/1.3 var(--font-body);margin-top:2px;overflow-wrap:anywhere}
+.chk__facts{margin:8px 0 0;padding:0;list-style:none;font-size:15px;line-height:1.4}
+.chk__facts li{padding:6px 0 6px 36px;border-top:1.5px dashed var(--rule)}
+.chk__facts b{font-weight:700;color:var(--red-text);font-variant-numeric:tabular-nums}
+.chk__fix{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px;padding-left:36px}
+.chk__sug{font-size:14px;font-weight:600;color:var(--ink-2)}
+.chk--ok{border-color:var(--ink);box-shadow:var(--sh-card)}
+.chk--ok .chk__hd{align-items:center}
+.chk--ok .ac{margin-top:10px}
+.ffoot__note{display:flex;align-items:center;gap:8px;margin:0 2px 10px;font-size:14px;font-weight:700;color:var(--red-text);line-height:1.3}
+.ffoot__note .chk__ic{width:22px;height:22px;font-size:13px}
+
+/* --- today: on the side --- */
+.ons{margin-top:6px}
+.ons__head{margin-top:10px}
+.pn{margin:12px 0 4px;padding:12px 12px 6px;background:var(--cream);border:var(--line-m) solid var(--ink);border-radius:16px;box-shadow:var(--sh-btn-sm)}
+.pn__top{display:flex;align-items:center;gap:10px}
+.pn__ball{--d:22px}
+.pn__name{flex:1;min-width:0;font:700 17px/1.2 var(--font-body);overflow-wrap:anywhere}
+.pn__amt{font:700 14px var(--font-body);color:var(--ink-2);white-space:nowrap}
+.pn__lbl{margin-top:10px;font-size:14px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.pn__lbl b{display:inline-block;font:400 16px var(--font-display);color:var(--ink)}
+.pn.is-over .pn__lbl{color:var(--red-text);font-weight:700}
+
+/* meter: same fit rule as G05 bars (4.12). The fill lives in the track's padding box, the track clips it,
+   the fill has no radius and slides with transform only, so it can never poke past the border. */
+.meter{position:relative;box-sizing:border-box;height:22px;margin-top:6px;border:var(--line-m) solid var(--ink);border-radius:11px;overflow:hidden;background:#fff}
+.meter__fill{position:absolute;left:0;top:0;bottom:0;width:100%;box-sizing:border-box;background:var(--g-mint);border-right:var(--line-m) solid var(--ink);
+  transform:translateX(calc((var(--v,0) - 1) * 100%));transition:transform .45s var(--ease-soft),background-color .25s}
+.meter__ticks{position:absolute;left:0;top:0;bottom:0;width:calc(100% * (var(--slots) - 1) / var(--slots));pointer-events:none;
+  background:linear-gradient(to right,transparent calc(100% - 2px),rgba(29,35,64,.28) 0) 0 0 / calc(100% / (var(--slots) - 1)) 100% repeat-x}
+.meter:not([style*="--slots"]) .meter__ticks{display:none}
+.pn.is-empty .meter__fill{border-right-width:0}
+.pn.is-near .meter__fill{background:var(--yellow)}
+.pn.is-max .meter__fill{background:var(--red-deep);border-right-width:0}
+
+.pn__st{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:5px 10px;border-radius:var(--r-tag);font:700 14px/1.2 var(--font-body)}
+.pn__st::before{content:'';width:8px;height:8px;border-radius:50%;background:currentColor;flex-shrink:0}
+.pn__st--go{background:var(--ok-bg);color:var(--ok-fg)}
+.pn__st--wait{background:var(--yellow);color:var(--ink)}
+.pn__st--max{background:var(--red-deep);color:#fff}
+.pn__take{margin-top:12px}
+.pn__more{display:flex;align-items:center;gap:6px;width:100%;min-height:44px;margin-top:6px;padding:0 2px;background:none;border:0;font:700 14px var(--font-body);color:var(--ink);cursor:pointer}
+.pn__more svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s var(--ease-soft)}
+.pn__more[aria-expanded="true"] svg{transform:rotate(180deg)}
+.pn__log{margin:0;padding:0;list-style:none}
+.pn__log li{display:flex;align-items:center;gap:10px;min-height:52px;border-top:1.5px dashed var(--rule)}
+.pn__t{font:700 15px var(--font-body);font-variant-numeric:tabular-nums;min-width:48px}
+.pn__d{flex:1;min-width:0;font-size:14px;color:var(--ink-2)}
+.pn__log .ac{min-height:44px;padding:4px 12px;font-size:13px}
+.pn__all{min-height:44px;background:none;border:0;padding:0 2px;font:700 14px var(--font-body);color:var(--ink);text-decoration:underline;cursor:pointer}
+.pn__add{display:inline-block;margin-top:6px;padding:10px 0;font-size:14px;font-weight:700;color:var(--ink)}
+.pn__drop{position:fixed;z-index:50;width:18px;height:18px;border-radius:50%;border:var(--line-m) solid var(--ink);box-sizing:border-box;pointer-events:none}
+
+/* receipt + alarm hold state */
+.tag--hold{background:var(--yellow);color:var(--ink)}
+.al__card--hold{flex-wrap:wrap}
+.al__hold{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:2px;padding:8px 10px;border-radius:12px;background:var(--yellow);color:var(--ink);
+  font:700 15px/1.3 var(--font-body)}
+.al__cards.multi .al__hold{padding:4px 8px;font-size:14px}
+
+/* --- whoa sheet --- */
+.whoa{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center}
+.whoa__scrim{position:absolute;inset:0;background:rgba(29,35,64,.6);animation:fadeIn .2s ease-out both}
+.whoa__sheet{position:relative;width:100%;max-width:480px;max-height:calc(100dvh - 24px);overflow-y:auto;box-sizing:border-box;background:var(--cream);color:var(--ink);
+  border:var(--line-l) solid var(--ink);border-bottom:0;border-radius:28px 28px 0 0;animation:sheetUp .38s var(--ease-page) both}
+.whoa__hd{display:flex;align-items:center;gap:14px;padding:18px 18px 16px;background:var(--red-deep);color:var(--cream);border-radius:25px 25px 0 0;border-bottom:var(--line-l) solid var(--ink)}
+.whoa__mc{flex-shrink:0;animation:nope .4s ease-in-out .3s 2}
+.whoa__eb{font:700 12px/1.3 var(--font-body);letter-spacing:.16em;text-transform:uppercase}
+.whoa__t{margin:2px 0 0;font:400 26px/1.1 var(--font-display)}
+.whoa__sub{margin-top:4px;font-size:15px;font-weight:600}
+.whoa__body{padding:14px 18px calc(16px + var(--sab))}
+.whoa__med{display:flex;align-items:center;gap:8px;font:700 16px var(--font-body);overflow-wrap:anywhere}
+.whoa__facts{margin:10px 0 0;padding:0;list-style:none;background:#fff;border:var(--line-l) solid var(--red-deep);border-radius:16px}
+.whoa__facts li{display:flex;gap:10px;align-items:flex-start;padding:12px;font-size:16px;line-height:1.4;animation:rise .4s var(--ease-soft) both}
+.whoa__facts li + li{border-top:2px dashed var(--rule);animation-delay:.06s}
+.whoa__facts b{color:var(--red-text);font-variant-numeric:tabular-nums}
+.whoa__k{flex-shrink:0;margin-top:2px;padding:3px 6px;border-radius:var(--r-tag);background:var(--red-deep);color:#fff;font:700 11px/1.2 var(--font-body);letter-spacing:.1em}
+.whoa__fine{margin-top:12px;font-size:14px;color:var(--ink-2);line-height:1.4}
+.whoa__acts{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.whoa.leaving .whoa__sheet{animation:sheetDown .22s ease-in both}
+.whoa.leaving .whoa__scrim{animation:fadeOut .18s ease-in both}
+@keyframes fadeIn{from{opacity:0}}
+@keyframes fadeOut{to{opacity:0}}
+@keyframes sheetDown{to{transform:translateY(100%)}}
+.whoa button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.whoa__hd :focus-visible{outline-color:var(--cream)}
+
+/* --- my meds --- */
+.mcard__lim{display:flex;align-items:center;gap:6px;color:var(--ink);font-weight:600}
+.mcard__lim svg{width:15px;height:15px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linejoin:round}
+/* implementation extras */
+.lims__t small + small{margin-top:2px;color:var(--ink)}
+.lims__unit:empty{display:none}
+.pn__lbl b.numpop{animation:numpop .5s var(--ease-spring) both}
+.pn__log li.pn__allrow{min-height:44px}
+.al.is-hold .al__drop{display:none}
+.whoa__grp + .whoa__grp{margin-top:14px}
 
 /* ---------- reduced motion: no movement, no loops ---------- */
 @media (prefers-reduced-motion:reduce){

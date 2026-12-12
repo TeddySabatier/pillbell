@@ -36,6 +36,118 @@ function say(msg) {
   live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30);
 }
 
+// ---------- dose amounts, limits, the "Whoa there." sheet ----------
+const COUNTABLE = ['tablet', 'capsule', 'drop', 'puff'];
+const num = n => String(Math.round(n * 1000) / 1000);
+const unitWord = u => COUNTABLE.includes(u) ? u + 's' : u;
+const UNIT_LONG = { mg: 'milligrams', mcg: 'micrograms', g: 'grams', ml: 'millilitres', IU: 'international units' };
+const unitLong = u => UNIT_LONG[u] || unitWord(u);
+const amt = (n, u) => core.amountText(n, u);
+const limText = m => core.limitText(m).replace(' a day', '/day');
+function durText(min) {
+  min = Math.max(0, Math.round(min));
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60), r = min % 60;
+  return r ? `${h} h ${core.pad(r)}` : `${h} h`;
+}
+// "14:10", "14:10 tomorrow" (for a time after now); "yesterday at 22:10" style handled by callers
+function clockAt(t, now = Date.now()) {
+  const d = new Date(t), day = core.ymd(d), today = core.ymd(new Date(now));
+  return core.hm(d) + (day > today ? ' tomorrow' : '');
+}
+const isToday = t => core.ymd(new Date(t)) === core.ymd(new Date());
+const hasMax = c => c.problems.some(p => p.type === 'max');
+const nothingText = c => `Nothing logged. ${hasMax(c) ? 'Room again at' : 'Next one OK from'} ${clockAt(c.nextOk)}.`;
+
+function whoaFacts(c) {
+  return c.problems.map(p => p.type === 'max'
+    ? `<li><span class="whoa__k">MAX</span><span>That would make <b>${E(amt(p.after, c.unit))}</b> in 24 h. Your max is <b>${E(amt(p.max, c.unit))}</b>.</span></li>`
+    : `<li><span class="whoa__k">GAP</span><span>Last one was ${isToday(p.last) ? 'at' : 'yesterday at'} <b>${core.hm(new Date(p.last))}</b>. Your gap is <b>${core.gapText(p.gap)}</b>, so next from <b>${clockAt(p.next)}</b>.</span></li>`).join('');
+}
+const WHOA = { open: null };
+// items: [{med, c}] (c = core.checkTake result). Resolves 'primary' | 'secondary' | 'dismiss'.
+function whoa({ items, inertEl, opener, primary = 'Not now', secondary = 'Log it anyway' }) {
+  WHOA.open?.cancel();
+  return new Promise(done => {
+    const html = `<div class="whoa" role="alertdialog" aria-modal="true" aria-labelledby="whoa-t" aria-describedby="whoa-facts">
+      <div class="whoa__scrim" data-act="dismiss"></div>
+      <div class="whoa__sheet">
+        <div class="whoa__hd">
+          <svg class="whoa__mc" width="76" height="88" viewBox="0 0 76 88" aria-hidden="true">
+            <circle cx="38" cy="30" r="26" fill="#E9F6FF" stroke="#1D2340" stroke-width="3.5"/>
+            <circle cx="29" cy="40" r="8" fill="#FF9EC4" stroke="#1D2340" stroke-width="2.5"/><circle cx="47" cy="40" r="8" fill="#7FDDB0" stroke="#1D2340" stroke-width="2.5"/>
+            <path d="M14 58h48l-5 28H19z" fill="#E63B2E" stroke="#1D2340" stroke-width="3.5" stroke-linejoin="round"/>
+            <rect x="10" y="54" width="56" height="8" rx="4" fill="#F2B84B" stroke="#1D2340" stroke-width="3"/>
+            <rect x="29" y="70" width="18" height="13" rx="3" fill="#F2B84B" stroke="#1D2340" stroke-width="2.5"/>
+            <path d="M32 70v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#1D2340" stroke-width="2.5"/>
+          </svg>
+          <div><p class="whoa__eb">Over your limit</p><h2 class="whoa__t" id="whoa-t">Whoa there.</h2>
+            <p class="whoa__sub">The machine is holding ${items.length > 1 ? 'these' : 'this one'}.</p></div>
+        </div>
+        <div class="whoa__body">
+          <div id="whoa-facts">${items.map(({ med, c }) => `<div class="whoa__grp"><p class="whoa__med"><span class="gumball gumball--dot" style="--c:${E(med.color)}" aria-hidden="true"></span>${E([med.name, core.doseText(med)].filter(Boolean).join(' '))}</p>
+            <ul class="whoa__facts">${whoaFacts(c)}</ul></div>`).join('')}</div>
+          <p class="whoa__fine">These are the limits you set from the leaflet or your doctor. If your doctor told you otherwise, you can still log it.</p>
+          <div class="whoa__acts">
+            <button type="button" class="btn btn--primary btn--block sq" data-act="primary" data-fid="whoano">${E(primary)}</button>
+            <button type="button" class="btn btn--sm btn--ghost btn--block sq" data-act="secondary" data-fid="whoaok">${E(secondary)}</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+    const w = document.createElement('div'); w.innerHTML = html; const root = w.firstElementChild;
+    const fid = opener?.closest('[data-fid]')?.dataset.fid;
+    document.body.append(root);
+    if (inertEl) { inertEl.inert = true; inertEl.dataset.whoaInert = ''; }
+    navigator.vibrate?.([30, 40, 30]);
+    const no = root.querySelector('[data-act="primary"]'), ok = root.querySelector('[data-act="secondary"]');
+    no.focus();
+    let closed = false;
+    const close = val => {
+      if (closed) return; closed = true; WHOA.open = null;
+      const end = () => {
+        root.remove();
+        document.querySelectorAll('[data-whoa-inert]').forEach(n => { n.inert = false; delete n.dataset.whoaInert; });
+        const back = opener?.isConnected ? opener : fid ? document.querySelector(`[data-fid="${CSS.escape(fid)}"]`) : null;
+        back?.focus({ preventScroll: true });
+        done(val);
+      };
+      if (rm()) end(); else { root.classList.add('leaving'); setTimeout(end, 220); }
+    };
+    WHOA.open = { cancel: () => close('dismiss') };
+    root.addEventListener('click', e => { const a = e.target.closest('[data-act]')?.dataset.act; if (a) close(a); });
+    root.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close('dismiss'); }
+      if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === no ? ok : no).focus(); }   // two-stop trap
+    });
+  });
+}
+
+// Meter state for an as-needed card. used/max/amount in the med's unit.
+function meterState(used, max, amount) {
+  const r = used / max, slots = amount ? max / amount : 0;
+  const over = r > 1 + 1e-9, full = !over && Math.abs(r - 1) < 1e-9, near = !over && !full && r >= .8;
+  return {
+    over, full, near, v: Math.min(1, Math.round(r * 1e4) / 1e4),
+    cls: used <= 0 ? 'is-empty' : over ? 'is-max is-over' : full ? 'is-max' : near ? 'is-near' : '',
+    slots: Number.isInteger(Math.round(slots * 1e6) / 1e6) && slots >= 2 && slots <= 12 ? Math.round(slots) : 0
+  };
+}
+// The little hop from the button into the meter (skipped under reduced motion).
+async function flyToMeter(btn, meter, color) {
+  if (rm()) return;
+  const a = btn.getBoundingClientRect(), f = meter.querySelector('.meter__fill').getBoundingClientRect(), m = meter.getBoundingClientRect();
+  const x0 = a.left + a.width / 2 - 9, y0 = a.top + 10, x1 = Math.max(m.left + 4, Math.min(f.right, m.right - 14)) - 9, y1 = m.top + 2;
+  const b = Object.assign(document.createElement('span'), { className: 'pn__drop' });
+  b.setAttribute('aria-hidden', 'true');
+  b.style.cssText = `left:${x0}px;top:${y0}px;background:${color}`; document.body.append(b);
+  try {
+    await b.animate([{ transform: 'translate(0,0) scale(.6)' }, { transform: `translate(${(x1 - x0) / 2}px,${y1 - y0 - 40}px) scale(1.1)`, offset: .5 },
+      { transform: `translate(${x1 - x0}px,${y1 - y0}px) scale(.8)`, opacity: 1, offset: .85 }, { transform: `translate(${x1 - x0}px,${y1 - y0}px) scale(.3)`, opacity: 0 }],
+      { duration: 520, easing: 'cubic-bezier(.3,.7,.4,1)' }).finished;
+  } finally { b.remove(); }
+}
+
 const I = {
   today: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="7"/><path d="M7 16h10l-1 6H8z"/></svg>',
   meds: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="16" r="4.5"/><circle cx="17" cy="16" r="4.5"/><circle cx="12" cy="7" r="4.5"/></svg>',
@@ -137,13 +249,28 @@ function todayModel(now = new Date()) {
   const doses = core.dosesFor(now).map(d => {
     let st = core.stateOf(d, now);
     if (st === 'missed' && d.due < d.med.created) st = 'before';
-    return { ...d, st };
+    // tapping it now would break a limit: HOLD UP
+    const c = (OPEN.has(st) || st === 'before') && core.hasLimits(d.med) ? core.checkTake(d.med.id, { now: +now, skipKey: d.key }) : null;
+    return { ...d, st, hold: c && !c.ok ? c : null };
   });
   const globe = globeOrder(doses.filter(d => OPEN.has(d.st)));
   const target = globe[0] && globe[0].st !== 'missed' ? globe[0] : null;
-  return { now, doses, N: doses.length, C: doses.filter(d => d.st !== 'before').length, globe, target, taken: doses.filter(d => d.st === 'taken'), missed: doses.filter(d => d.st === 'missed') };
+  const prn = core.S.meds.filter(m => m.mode === 'asneeded' && core.isActive(m)).map(m => prnModel(m, now));
+  return { now, doses, prn, N: doses.length, C: doses.filter(d => d.st !== 'before').length, globe, target, taken: doses.filter(d => d.st === 'taken'), missed: doses.filter(d => d.st === 'missed') };
 }
-const sigOf = M => M.doses.map(d => d.key + d.st).join() + '/' + core.S.meds.length;
+function prnModel(m, now) {
+  const c = core.checkTake(m.id, { now: +now });
+  const list = core.intakes(m.id).filter(x => x.t <= now && now - x.t < 864e5).reverse();   // newest first, rolling 24 h
+  const max = m.amount && m.maxDay ? m.maxDay : 0;
+  let st = null;
+  if (core.hasLimits(m)) {
+    if (c.ok) st = { k: 'go', text: 'Good to go' };
+    else if (hasMax(c)) st = { k: 'max', text: `${c.used > max + 1e-9 ? 'Over your max' : 'Max reached'}. Room again at ${clockAt(c.nextOk, +now)}` };
+    else st = { k: 'wait', text: `Next one OK from ${clockAt(c.nextOk, +now)}` };
+  }
+  return { m, c, list, max, used: c.used, st, sig: [m.id, m.amount, m.unit, m.maxDay, m.minGap, list.map(x => x.t).join(','), st?.text].join('|') };
+}
+const sigOf = M => M.doses.map(d => d.key + d.st + (d.hold ? 'h' : '')).join() + '/' + core.S.meds.length + '/' + M.prn.map(p => p.sig).join(';');
 
 // Module-level so animations survive main.js re-rendering the page after every save.
 const T = { lastPos: new Map(), lastStates: new Map(), lastHaul: new Set(), turns: 0, shown: 0, busy: false, landed: null, restored: null, sig: '' };
@@ -162,7 +289,7 @@ function sideHtml(M) {
   if (M.target) {
     const d = M.target;
     return `<p class="eyebrow eyebrow--red">NEXT GUMBALL</p><p class="side__time">${d.time}</p>
-      <p class="side__name">${E(d.med.name)}</p>${d.med.dose ? `<p class="side__dose">${E(d.med.dose)}</p>` : ''}
+      <p class="side__name">${E(d.med.name)}</p>${core.doseText(d.med) ? `<p class="side__dose">${E(core.doseText(d.med))}</p>` : ''}
       <p class="side__when" data-countdown>${whenText(d, M.now)}</p>${I.arrow}<p class="side__hint">Twist the knob once it's down the hatch</p>`;
   }
   const nx = core.nextDose(M.now);
@@ -172,6 +299,7 @@ function sideHtml(M) {
   if (M.N && counted && M.taken.length === counted) { big = 'Machine empty.'; txt = `Every gumball gulped.${next ? ` Restocks ${next}.` : ''}`; }
   else if (M.N && !M.missed.length) { big = 'Machine empty.'; txt = `All done for today.${next ? ` Restocks ${next}.` : ''}`; }
   else if (M.N) { big = "That's today."; txt = `${plural(M.missed.length, 'dose')} missed. Took one late? Tap it on the receipt.`; }
+  else if (M.prn.length) return `<p class="side__big">No alarms today.</p><p class="side__txt">Your as-needed meds are On the side, below.</p>`;
   else { big = 'Day off.'; txt = 'Nothing to take today.'; }
   const nextLine = nx && !(M.N && !M.missed.length) ? `<p class="side__next">Next: ${E(nx.d.med.name)}, ${dayWord(nx.d.due, M.now)} at ${nx.d.time}</p>` : '';
   return `<p class="side__big">${big}</p><p class="side__txt">${txt}</p>${nextLine}`;
@@ -192,13 +320,53 @@ function rowHtml(d, M, i, intro) {
   }[d.st];
   const word = { taken: 'taken', skipped: 'skipped', missed: 'missed', before: 'before you added it', due: 'due now', snoozed: 'snoozed', upcoming: 'later today' }[d.st];
   const act = d.st === 'taken' || d.st === 'skipped' ? 'Tap to undo' : 'Tap to mark taken';
-  const sub = [d.med.dose, d.med.note].filter(Boolean).join(', ');
+  const sub = [core.doseText(d.med), d.med.note].filter(Boolean).join(', ');
   const done = d.st === 'taken' || d.st === 'skipped';
+  const label = d.hold ? `${d.time} ${d.med.name}${sub ? ' ' + sub : ''}, ${word}, over your limit right now, tap for details` : `${d.time} ${d.med.name}${sub ? ' ' + sub : ''}, ${word}. ${act}`;
+  const subShown = d.hold ? [sub, 'over your limit right now'].filter(Boolean).join(' - ') : sub;
   return `<button class="rrow${intro ? ' print' : ''}${done ? ' is-done' : ''}" data-act="row" data-key="${E(d.key)}" data-fid="row-${E(d.key)}"
-    aria-label="${E(`${d.time} ${d.med.name}${sub ? ' ' + sub : ''}, ${word}. ${act}`)}"${intro ? ` style="animation-delay:${Math.min(i, 12) * 70}ms"` : ''}>
+    aria-label="${E(label)}"${intro ? ` style="animation-delay:${Math.min(i, 12) * 70}ms"` : ''}>
     <span class="gumball gumball--dot" style="--c:${d.st === 'taken' ? E(d.med.color) : '#FFFFFF'}" aria-hidden="true"></span>
     <span class="rrow__time">${d.time}</span>
-    <span class="rrow__txt"><span class="rrow__name">${E(d.med.name)}</span>${sub ? `<span class="rrow__dose">${E(sub)}</span>` : ''}</span>${tag}</button>`;
+    <span class="rrow__txt"><span class="rrow__name">${E(d.med.name)}</span>${subShown ? `<span class="rrow__dose">${E(subShown)}</span>` : ''}</span>${d.hold ? '<span class="tag tag--hold">HOLD UP</span>' : tag}</button>`;
+}
+
+// ---------- On the side (as-needed meds) ----------
+const PN = { closed: new Set(), all: new Set(), fresh: null, prevV: new Map() };
+function prnHtml(p, i, intro) {
+  const m = p.m, id = E(m.id), fr = !intro && PN.fresh === m.id;
+  const hid = `pn-${i}`, mid = `${hid}-m`, sid = `${hid}-s`, lid = `${hid}-log`;
+  const ms = p.max ? meterState(p.used, p.max, m.amount) : null;
+  let lbl, meter = '';
+  if (ms) {
+    lbl = `<b${fr ? ' class="numpop"' : ''}>${num(p.used)}</b> of ${E(amt(p.max, m.unit))} in the last 24 h${ms.over ? '. Over your max.' : ms.near ? '. Nearly there.' : ''}`;
+    const vt = `${num(p.used)} of ${num(p.max)} ${unitLong(m.unit)} in the last 24 hours${ms.over ? ', over your max' : ''}`;
+    meter = `<div class="meter" role="meter" aria-labelledby="${mid}" aria-valuemin="0" aria-valuemax="${num(p.max)}" aria-valuenow="${num(Math.min(p.used, p.max))}"
+      aria-valuetext="${E(vt)}" data-meter="${id}" style="--v:${ms.v}${ms.slots ? `;--slots:${ms.slots}` : ''}"><span class="meter__fill"></span><span class="meter__ticks" aria-hidden="true"></span></div>`;
+  } else lbl = `<b${fr ? ' class="numpop"' : ''}>${p.list.length}</b> in the last 24 h`;
+  const st = p.st, go = !st || st.k === 'go';
+  const open = p.list.length > 0 && !PN.closed.has(m.id), all = PN.all.has(m.id);
+  const rows = (all ? p.list : p.list.slice(0, 3)).map((x, j) => {
+    const lab = (isToday(x.t) ? '' : 'Yest. ') + core.hm(new Date(x.t));
+    return `<li${fr && j === 0 ? ' class="print"' : ''}><span class="pn__t">${lab}</span><span class="pn__d">${x.a ? E(amt(x.a, m.unit)) : ''}</span>
+      <button type="button" class="ac sq" data-act="prnundo" data-id="${id}" data-t="${x.t}"${x.key ? ` data-key="${E(x.key)}"` : ''} data-fid="undo-${id}-${x.t}" aria-label="${E(`Undo ${m.name} at ${lab}`)}">Undo</button></li>`;
+  }).join('');
+  const more = !all && p.list.length > 3 ? `<li class="pn__allrow"><button type="button" class="pn__all" data-act="prnall" data-id="${id}" data-fid="prnall-${id}">Show ${p.list.length - 3} earlier</button></li>` : '';
+  return `<article class="pn${ms?.cls ? ' ' + ms.cls : ''}" data-prn="${id}" aria-labelledby="${hid}">
+    <div class="pn__top"><span class="gumball gumball--dot pn__ball" style="--c:${E(m.color)}" aria-hidden="true"></span>
+      <h3 class="pn__name" id="${hid}">${E(m.name)}</h3>${core.doseText(m) ? `<span class="pn__amt">${E(core.doseText(m))}</span>` : ''}</div>
+    <p class="pn__lbl" id="${mid}">${lbl}</p>${meter}
+    ${!core.hasLimits(m) ? `<a class="pn__add" href="#/edit/${encodeURIComponent(m.id)}" data-fid="pnadd-${id}">No limits set. Add them from the leaflet.</a>` : ''}
+    ${st ? `<p class="pn__st pn__st--${st.k}${fr ? ' stamp' : ''}" id="${sid}">${E(st.text)}</p>` : ''}
+    <button type="button" class="btn ${go ? 'btn--yellow' : 'btn--ghost'} btn--block sq pn__take" data-act="prn" data-id="${id}" data-fid="prn-${id}"${st ? ` aria-describedby="${sid}"` : ''}>I took one</button>
+    ${p.list.length ? `<button type="button" class="pn__more" aria-expanded="${open}" aria-controls="${lid}" data-act="prnlog" data-id="${id}" data-fid="prnlog-${id}">${p.list.length} in the last 24 h<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <ul class="pn__log" id="${lid}"${open ? '' : ' hidden'}>${rows}${more}</ul>` : ''}
+  </article>`;
+}
+function onSideHtml(M, intro) {
+  if (!M.prn.length) return '';
+  return `<section class="ons" aria-labelledby="ons-h"><div class="receipt__head eyebrow ons__head"><span id="ons-h">On the side</span><span>As needed</span></div>
+    ${M.prn.map((p, i) => prnHtml(p, i, intro)).join('')}</section>`;
 }
 
 function todayHtml(M, intro) {
@@ -212,11 +380,12 @@ function todayHtml(M, intro) {
   }).join('') : '';
   const extra = G && M.globe.length > G.pts.length ? `<span class="globe-more" aria-hidden="true">+${M.globe.length - G.pts.length} more</span>` : '';
   const knobLabel = !core.S.meds.length ? 'Machine is empty, add a medication first'
-    : M.target ? `Twist: mark ${M.target.time} ${M.target.med.name} as taken` : 'Nothing due right now';
+    : M.target ? `Twist: mark ${M.target.time} ${M.target.med.name} as taken${M.target.hold ? ', over your limit right now' : ''}` : 'Nothing due right now';
   const date = M.now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }).toUpperCase();
   const haul = M.taken;
   const receipt = M.N
-    ? `<div class="receipt__head eyebrow"><span>RECEIPT - TAP TO MARK</span><span>${plural(M.N, 'ITEM')}</span></div>${M.doses.map((d, i) => rowHtml(d, M, i, intro)).join('')}`
+    ? `<div class="receipt__head eyebrow"><span>RECEIPT - TAP TO MARK</span><span>${plural(M.N, 'ITEM', 'ITEMS')}</span></div>${M.doses.map((d, i) => rowHtml(d, M, i, intro)).join('')}`
+    : M.prn.length ? ''
     : core.S.meds.length
       ? `<div class="receipt__head eyebrow"><span>RECEIPT - 0 ITEMS</span></div><p class="receipt__empty">Nothing on the receipt today.</p><p class="muted" style="font-size:14px">Napping meds and days off stay quiet. Check <a href="#/meds">My meds</a> to change that.</p>`
       : `<div class="receipt__head eyebrow"><span>RECEIPT - 0 ITEMS</span></div><p class="receipt__empty">Your day prints here.</p><p class="muted" style="font-size:14px">Add a medication and every dose lines up by time, ready to tap.</p>`;
@@ -250,7 +419,7 @@ function todayHtml(M, intro) {
         return `<span class="hball gumball gumball--sm${land ? ' haul-land' : ''}" data-key="${E(d.key)}" data-time="${d.time}" style="--c:${E(d.med.color)}${intro ? `;animation-delay:${Math.min(i, 10) * 60}ms` : ''}"></span>`;
       }).join('')}${haul.length ? '' : '<span class="haul__empty">Twist the knob to start your haul.</span>'}</div>
     </section>` : ''}
-    <div class="receipt" data-scroll>${receipt}
+    <div class="receipt" data-scroll>${receipt}${onSideHtml(M, intro)}
       <p class="receipt__foot">${I.lock}Receipt kept on this phone. No cloud, no account.</p>
     </div>
   </div>
@@ -336,8 +505,10 @@ const pageToday = page('today', (el, arg, re) => {
 
   function draw(intro) {
     M = todayModel();
+    const sc = [...el.querySelectorAll('[data-scroll]')].map(s => s.scrollTop);
     el.innerHTML = todayHtml(M, intro);
     const r = root();
+    if (!intro) [...r.querySelectorAll('[data-scroll]')].forEach((s, i) => { if (sc[i]) s.scrollTop = sc[i]; });
     r.addEventListener('click', onClick);
     const mach = r.querySelector('.machine');
     layoutHaul(r.querySelector('.haul__balls'));
@@ -362,6 +533,18 @@ const pageToday = page('today', (el, arg, re) => {
     T.lastHaul = new Set(M.taken.map(d => d.key));
     T.landed = T.restored = null;
     T.sig = sigOf(M);
+    // On the side: meters slide from their previous value to the new one
+    r.querySelectorAll('[data-meter]').forEach(mt => {
+      const id = mt.dataset.meter, v = mt.style.getPropertyValue('--v'), was = PN.prevV.get(id);
+      if (!intro && was !== undefined && was !== v && !rm()) {
+        const fill = mt.querySelector('.meter__fill');
+        fill.style.transition = 'none'; mt.style.setProperty('--v', was); void fill.offsetWidth;
+        fill.style.transition = ''; nextFrame(() => mt.style.setProperty('--v', v));
+      }
+    });
+    PN.prevV = new Map([...r.querySelectorAll('[data-meter]')].map(mt => [mt.dataset.meter, mt.style.getPropertyValue('--v')]));
+    PN.fresh = null;
+    if (WHOA.open) { r.inert = true; r.dataset.whoaInert = ''; }
     placePill(r, 'today', intro);
     // A14 confetti, once per day
     const today = core.ymd(M.now);
@@ -373,12 +556,29 @@ const pageToday = page('today', (el, arg, re) => {
     }
   }
 
-  async function take(key) {
-    const r = root(); if (!r || T.busy) return;
-    const d = M.doses.find(x => x.key === key); if (!d) return;
+  // Before logging any dose of a med with limits: 'go', 'anyway' (Whoa sheet, Log it anyway) or false (Not now).
+  async function gate(med, opener, skipKey) {
+    if (!core.hasLimits(med)) return 'go';
+    const c = core.checkTake(med.id, { skipKey });
+    if (c.ok) return 'go';
+    const v = await whoa({ items: [{ med, c }], inertEl: root(), opener });
+    if (v === 'secondary') return 'anyway';
+    replay(root()?.querySelector('.machine'), 'nope'); ctx.toast(nothingText(c));
+    return false;
+  }
+  const anywayToast = () => ctx.toast(`Logged at ${core.hm(new Date())}, over your limit.`);
+
+  async function take(key, opener) {
+    if (!root() || T.busy || WHOA.open) return;
+    const d0 = M.doses.find(x => x.key === key); if (!d0) return;
+    const g = await gate(d0.med, opener, key); if (!g) return;
+    const r = root();
+    // the page was redrawn while the sheet was open: log without the animation
+    if (!alive || !r || T.busy) { T.turns++; core.answer(key, 'taken'); if (g === 'anyway') anywayToast(); return; }
+    const d = M.doses.find(x => x.key === key) || d0;
     const mach = r.querySelector('.machine'), ball = mach.querySelector('.gball' + sel(key)), haul = r.querySelector('.haul__balls');
     T.turns++;
-    if (rm() || !ball || !haul) { T.shown = T.turns; say(`${d.med.name} ${d.time} taken.`); core.answer(key, 'taken'); return; }
+    if (rm() || !ball || !haul) { T.shown = T.turns; say(`${d.med.name} ${d.time} taken.`); core.answer(key, 'taken'); if (g === 'anyway') anywayToast(); return; }
     T.busy = true;
     replay(mach, 'jiggle');
     mach.querySelector('.knob svg').style.setProperty('--turns', T.turns); T.shown = T.turns;
@@ -391,6 +591,40 @@ const pageToday = page('today', (el, arg, re) => {
     T.busy = false; T.landed = key;
     say(`${d.med.name} ${d.time} taken.`);
     core.answer(key, 'taken');
+    if (g === 'anyway') anywayToast();
+  }
+
+  async function takePrn(id, btn) {
+    if (T.busy || WHOA.open) return;
+    const m = core.medById(id); if (!m) return;
+    const g = await gate(m, btn); if (!g) return;
+    const r = alive ? root() : null, card = r?.querySelector(`[data-prn="${CSS.escape(id)}"]`), meter = card?.querySelector('.meter'), b = card?.querySelector('.pn__take');
+    if (meter && b) { T.busy = true; try { await flyToMeter(b, meter, m.color); } catch (e) { /* cancelled */ } T.busy = false; }
+    PN.fresh = id; PN.closed.delete(id);
+    core.takeExtra(id);   // saves, main.js re-renders Today
+    const c = core.checkTake(id), t = core.hm(new Date());
+    if (g === 'anyway') anywayToast();
+    else {
+      const n = core.intakes(id).filter(x => Date.now() - x.t < 864e5).length;
+      say(`${m.name} logged at ${t}. ${m.amount && m.maxDay ? `${num(c.used)} of ${num(m.maxDay)} ${unitLong(m.unit)}` : n} in the last 24 hours.`);
+    }
+  }
+  function undoPrn(t) {
+    if (T.busy) return;
+    const li = t.closest('li'), id = t.dataset.id, ts = Number(t.dataset.t), key = t.dataset.key;
+    const lab = li?.querySelector('.pn__t')?.textContent || core.hm(new Date(ts));
+    const done = () => {
+      T.busy = false;
+      if (key) core.undo(key); else core.undoExtra(id, ts);
+      ctx.toast(`Undone. ${lab} is off the tally.`);
+      el.querySelector(`[data-fid="prn-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    };
+    if (rm() || !li) return done();
+    T.busy = true;
+    const h = li.offsetHeight;
+    li.style.overflow = 'hidden';
+    li.animate([{ height: h + 'px', opacity: 1 }, { height: '0px', minHeight: '0px', opacity: 0, marginTop: '0px', paddingTop: '0px', paddingBottom: '0px', borderWidth: '0px', transform: 'scale(.92)' }],
+      { duration: 320, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }).finished.then(done, done);
   }
 
   async function undo(key) {
@@ -420,12 +654,27 @@ const pageToday = page('today', (el, arg, re) => {
     const act = t.dataset.act;
     if (act === 'bell') { replay(t, 'ding'); core.testAlarm(); }
     else if (act === 'knob') {
-      if (M.target) take(M.target.key);
-      else { replay(root().querySelector('.machine'), 'jiggle'); replay(t, 'nope'); if (!core.S.meds.length) ctx.toast('Load a gumball first: tap Add.'); else if (M.missed.length) ctx.toast('Nothing due. Took a missed one late? Tap it on the receipt.'); }
-    } else if (act === 'ball') take(t.dataset.key);
+      if (M.target) take(M.target.key, t);
+      else {
+        replay(root().querySelector('.machine'), 'jiggle'); replay(t, 'nope');
+        if (!core.S.meds.length) ctx.toast('Load a gumball first: tap Add.');
+        else if (M.missed.length) ctx.toast('Nothing due. Took a missed one late? Tap it on the receipt.');
+        else if (!M.N && M.prn.length) ctx.toast('Nothing scheduled. Log as-needed meds On the side.');
+      }
+    } else if (act === 'ball') take(t.dataset.key, root().querySelector('.knob'));
     else if (act === 'row') {
       const d = M.doses.find(x => x.key === t.dataset.key); if (!d) return;
-      if (d.st === 'taken' || d.st === 'skipped') undo(d.key); else take(d.key);
+      if (d.st === 'taken' || d.st === 'skipped') undo(d.key); else take(d.key, t);
+    } else if (act === 'prn') takePrn(t.dataset.id, t);
+    else if (act === 'prnundo') undoPrn(t);
+    else if (act === 'prnlog') {
+      const id = t.dataset.id, open = t.getAttribute('aria-expanded') !== 'true';
+      if (open) PN.closed.delete(id); else PN.closed.add(id);
+      t.setAttribute('aria-expanded', String(open));
+      const list = document.getElementById(t.getAttribute('aria-controls')); if (list) list.hidden = !open;
+    } else if (act === 'prnall') {
+      const id = t.dataset.id; PN.all.add(id); draw(false);
+      root()?.querySelector(`[data-prn="${CSS.escape(id)}"] .pn__log li:nth-child(4) .ac`)?.focus({ preventScroll: true });
     }
   }
   const onResize = () => layoutHaul(el.querySelector('.haul__balls'));
@@ -433,7 +682,7 @@ const pageToday = page('today', (el, arg, re) => {
   draw(!re);
   return {
     tick() {
-      if (!alive || T.busy) return;
+      if (!alive || T.busy || WHOA.open) return;
       const m = todayModel();
       if (sigOf(m) !== T.sig) { draw(false); return; }
       M = m;
@@ -447,7 +696,7 @@ const pageToday = page('today', (el, arg, re) => {
 // =====================================================================
 // G02 ADD / EDIT
 // =====================================================================
-const FORM = { key: '', F: null, returnTo: '#/today', confirmDel: false };
+const FORM = { key: '', F: null, returnTo: '#/today', confirmDel: false, chkOk: null, undo: null, autoLims: false };
 const FORMS_OPTS = () => core.FORMS.map(f => [f, f]);
 const segHtml = (name, label, opts, cur) => {
   const i = Math.max(0, opts.findIndex(o => o[0] === cur));
@@ -460,28 +709,135 @@ function setSeg(segEl, v) {
   bs.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))));
 }
 const toMin = t => { const [h, m] = String(t).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+const fromMin = m => `${core.pad(Math.floor(m / 60))}:${core.pad(m % 60)}`;
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 const REMIND_HELP = { alarm: 'Full gumball drama: sound, buzz and a big screen.', notify: 'A polite tap on the shoulder, your usual notification sound.', silent: 'Just a quiet notification. No sound, no buzz.' };
+const SHIELD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg>';
 
 function newForm(med) {
-  if (med) return { ...JSON.parse(JSON.stringify(med)), endOn: !!med.end, sound: core.S.settings.sound };
+  if (med) {
+    const F = { ...JSON.parse(JSON.stringify(med)), endOn: !!med.end, sound: core.S.settings.sound };
+    F.amt = med.amount ? num(med.amount) : '';
+    F.unit = med.amount ? med.unit : '';
+    F.max = med.maxDay ? num(med.maxDay) : '';
+    // an old free-text dose core could not read: offer it once, pre-filled into Note
+    F.legacy = !med.amount && med.dose ? med.dose : '';
+    if (F.legacy && !F.note) F.note = F.legacy;
+    F.limsOpen = core.hasLimits(med);
+    return F;
+  }
   const used = new Set(core.S.meds.map(m => m.color));
-  return { name: '', dose: '', note: '', form: 'Tablet', color: core.COLORS.find(c => !used.has(c)) || core.COLORS[0], mode: 'times', times: ['08:00'],
+  return { name: '', amt: '', unit: '', max: '', minGap: 0, legacy: '', limsOpen: false, note: '', form: 'Tablet', color: core.COLORS.find(c => !used.has(c)) || core.COLORS[0], mode: 'times', times: ['08:00'],
     every: { n: 8, unit: 'h' }, from: '08:00', until: '22:00', days: [0, 1, 2, 3, 4, 5, 6], end: '', endOn: false, remind: 'alarm', ringUntil: true, sound: core.S.settings.sound };
 }
+// Amount / max fields: '' is "not set" (0); a positive number with at most 2 decimals; a comma reads as a point. NaN = bad.
+function parseAmt(s) {
+  s = String(s ?? '').trim().replace(',', '.');
+  if (!s) return 0;
+  return /^(\d+(\.\d{1,2})?|\.\d{1,2})$/.test(s) && Number(s) > 0 ? Number(s) : NaN;
+}
+const amtOk = F => parseAmt(F.amt) > 0 && !!F.unit;
+// What the form would save, in the shape core expects (also used by planCheck / suggestTimes).
+function formData(F) {
+  const a = parseAmt(F.amt), ok = amtOk(F), mx = parseAmt(F.max);
+  const keepLegacy = F.legacy && !F.note.includes(F.legacy) ? F.legacy : '';
+  return {
+    name: F.name.trim(), note: F.note.trim(), form: F.form, color: F.color, mode: F.mode,
+    amount: ok ? a : 0, unit: ok ? F.unit : '', dose: ok ? '' : keepLegacy,
+    maxDay: ok && mx > 0 ? mx : 0, minGap: F.minGap,
+    times: [...F.times], every: { n: F.every.n, unit: F.every.unit }, from: F.from, until: F.until, days: [...F.days],
+    end: F.endOn ? F.end : '', remind: F.remind, ringUntil: F.ringUntil
+  };
+}
+function limSum(F) {
+  const d = formData(F);
+  return limText({ maxDay: d.maxDay, unit: d.unit, minGap: d.minGap }) || 'None set';
+}
 const intervalTimes = F => toMin(F.until) > toMin(F.from) ? core.timesOf({ mode: 'every', every: F.every, from: F.from, until: F.until }) : [];
+const planTimes = F => F.mode === 'times' ? [...F.times].sort() : F.mode === 'every' ? intervalTimes(F) : [];
 function summaryText(F) {
   const sl = intervalTimes(F);
   if (!sl.length) return 'Until has to be later than From.';
   return `${plural(sl.length, 'gumball')} a day: ${sl.length > 6 ? sl.slice(0, 4).join(', ') + ' ... ' + sl[sl.length - 1] : sl.join(', ')}`;
 }
-const chipsHtml = (times, fresh) => times.map(t => `<button type="button" class="chip sq${t === fresh ? ' is-new' : ''}" data-act="rmtime" data-t="${t}" data-fid="time-${t}" aria-label="Remove ${t}">${t}${I.xRed}</button>`).join('');
+// Every gap shorter than the minimum, in day order, the overnight wrap last.
+function shortGaps(times, gap) {
+  const t = times.map(toMin).sort((a, b) => a - b), out = [];
+  if (t.length < 2 || !gap) return out;
+  t.forEach((a, i) => {
+    const wrap = i === t.length - 1, b = wrap ? t[0] + 1440 : t[i + 1];
+    if (b - a < gap) out.push({ a: fromMin(a), b: fromMin(b % 1440), apart: b - a, wrap });
+  });
+  return out;
+}
+// A suggestion that the Every X stepper can draw exactly, or null.
+function asEvery(sug) {
+  if (sug.length < 2) return null;
+  const m = sug.map(toMin), d = m[1] - m[0];
+  if (!m.every((x, i) => !i || x - m[i - 1] === d)) return null;
+  const every = d % 60 === 0 && d / 60 >= 1 && d / 60 <= 12 ? { n: d / 60, unit: 'h' } : d % 15 === 0 && d >= 15 && d <= 120 ? { n: d, unit: 'm' } : null;
+  if (!every) return null;
+  const G = { every, from: sug[0], until: sug[sug.length - 1] };
+  return intervalTimes(G).join() === sug.join() ? G : null;
+}
+// The live schedule check: null when there is nothing to say.
+function chkModel(F) {
+  if (F.mode === 'asneeded') return null;
+  const data = formData(F);
+  if (!data.maxDay && !data.minGap) return null;
+  const probs = core.planCheck(data);
+  if (!probs.length) return null;
+  const u = data.unit, lines = [];
+  const mx = probs.find(p => p.type === 'max');
+  const oneOver = mx && mx.amount > mx.max + 1e-9;
+  if (oneOver) lines.push(`One dose is <b>${E(amt(mx.amount, u))}</b>, more than your <b>${E(amt(mx.max, u))}</b> max. Check the amount or the max.`);
+  else if (mx) lines.push(`${mx.count} doses &times; ${E(amt(mx.amount, u))} = <b>${E(amt(mx.total, u))}</b>, over your <b>${E(amt(mx.max, u))}</b> max.`);
+  const gaps = probs.some(p => p.type === 'gap') ? shortGaps(planTimes(F), data.minGap) : [];
+  const shownGaps = gaps.slice(0, 3 - lines.length);   // at most 3 fact lines, then the "+N more" line
+  shownGaps.forEach(g => lines.push(g.wrap
+    ? `<b>${g.a}</b> tonight and <b>${g.b}</b> tomorrow are only <b>${durText(g.apart)}</b> apart. Your gap is <b>${core.gapText(data.minGap)}</b>.`
+    : `<b>${g.a}</b> and <b>${g.b}</b> are only <b>${durText(g.apart)}</b> apart. Your gap is <b>${core.gapText(data.minGap)}</b>.`));
+  const rest = gaps.length - shownGaps.length;
+  if (rest) lines.push(`+${rest} more ${rest === 1 ? 'gap' : 'gaps'} too short`);
+  let sug = null;
+  if (!oneOver) {
+    const s = F.mode === 'every' && toMin(F.until) > toMin(F.from) ? core.suggestTimes(data, F.from, F.until) : core.suggestTimes(data);
+    if (s.length && !core.planCheck({ ...data, mode: 'times', times: s }).length) sug = s;
+  }
+  return { lines, sug };
+}
+const chipsHtml = (times, fresh, stagger) => times.map((t, i) => `<button type="button" class="chip sq${t === fresh || stagger ? ' is-new' : ''}" data-act="rmtime" data-t="${t}" data-fid="time-${t}" aria-label="Remove ${t}"${stagger ? ` style="animation-delay:${i * 60}ms"` : ''}>${t}${I.xRed}</button>`).join('');
+
+function limsHtml(F) {
+  return `<section class="lims" data-lims>
+    <button type="button" class="lims__hd" aria-expanded="${F.limsOpen}" aria-controls="lims-body" data-act="lims" data-fid="lims">
+      <span class="ic" aria-hidden="true">${SHIELD}</span>
+      <span class="lims__t">Safety limits<small data-limsum>None set</small><small data-limsum2 hidden>As-needed meds are where limits earn their keep.</small></span>
+      <svg class="lims__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <div class="lims__body" id="lims-body"${F.limsOpen ? '' : ' hidden'}>
+      <p class="help" style="margin-top:0">Copy these from the leaflet or from your doctor. Pillbell never suggests a number.</p>
+      <label class="label" for="f-max">Max per day</label>
+      <div class="lims__max">
+        <input id="f-max" class="input" type="text" inputmode="decimal" autocomplete="off" value="${E(F.max)}" data-fid="f-max" aria-describedby="lims-unit h-max e-max e-maxlow">
+        <span class="lims__unit" id="lims-unit" data-limunit></span>
+      </div>
+      <p class="help" id="h-max">Counted over any 24 hours, not just since midnight.</p>
+      <p class="err" id="e-max" hidden>Numbers only, like 400 or 2.5.</p>
+      <p class="err" id="e-maxlow" hidden>That's less than one dose. Double-check the leaflet.</p>
+      <fieldset class="lims__gap">
+        <legend class="label">Min time between doses</legend>
+        <div class="chips gapchips">${core.GAPS.map(g => `<label class="chip"><input class="sr-only" type="radio" name="gap" value="${g}" data-fid="gap-${g}"${F.minGap === g ? ' checked' : ''}>${g ? core.gapText(g) : 'None'}</label>`).join('')}</div>
+      </fieldset>
+    </div>
+  </section>`;
+}
 
 function formPage(el, id, re) {
   const key = id ? 'edit:' + id : 'add';
   const med = id ? core.medById(id) : null;
   if (!re || FORM.key !== key) {
-    FORM.key = key; FORM.confirmDel = false;
+    FORM.key = key; FORM.confirmDel = false; FORM.chkOk = null; FORM.undo = null; FORM.autoLims = false;
     FORM.returnTo = id ? (lastMain === 'today' ? '#/today' : '#/meds') : (lastMain === 'meds' ? '#/meds' : '#/today');
     FORM.F = newForm(med);
   }
@@ -494,6 +850,7 @@ function formPage(el, id, re) {
   const soundIds = Object.keys(core.SOUNDS);
   const perm = core.notifPermission();
   const today = core.ymd(new Date());
+  const prn = F.mode === 'asneeded';
   el.innerHTML = `<div class="app sheet${re ? '' : ' enter'}">
   <header class="fhd"><a class="xbtn sq" href="${FORM.returnTo}" aria-label="Close without saving" data-fid="close">${I.x}</a><h1 class="title">${id ? 'Edit gumball' : 'New gumball'}</h1></header>
   <form class="pg fpg" id="medform" novalidate data-scroll>
@@ -501,16 +858,26 @@ function formPage(el, id, re) {
       <div class="grow"><label class="label" for="f-name" style="margin-top:0">Name</label>
         <input id="f-name" class="input" name="name" maxlength="60" autocomplete="off" autocapitalize="words" placeholder="e.g. Amoxicillin" value="${E(F.name)}" data-fid="f-name" aria-describedby="e-name">
         <p class="err" id="e-name" hidden>Give it a name so you know what to gulp.</p></div></div>
-    <div class="two">
-      <div><label class="label" for="f-dose">Dose</label><input id="f-dose" class="input" name="dose" maxlength="60" autocomplete="off" placeholder="500 mg" value="${E(F.dose)}" data-fid="f-dose"></div>
-      <div><label class="label" for="f-note">Note</label><input id="f-note" class="input" name="note" maxlength="120" autocomplete="off" placeholder="With food" value="${E(F.note)}" data-fid="f-note"></div>
+    <div class="two two--amt">
+      <div><label class="label" for="f-amt">Amount</label>
+        <input id="f-amt" class="input" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="400" value="${E(F.amt)}" data-fid="f-amt" aria-describedby="h-amt e-amt"></div>
+      <div><label class="label" for="f-unit">Unit</label>
+        <span class="select"><select id="f-unit" class="input" name="unit" data-fid="f-unit" aria-describedby="h-amt e-unit">
+          <option value="">None</option>${core.UNITS.map(u => `<option value="${u}"${F.unit === u ? ' selected' : ''}>${u}</option>`).join('')}
+        </select></span></div>
     </div>
+    <p class="help" id="h-amt">Optional. Fill both to use Safety limits.</p>
+    <p class="err" id="e-amt" hidden>Numbers only, like 400 or 2.5.</p>
+    <p class="err" id="e-unit" hidden>Pick a unit for that amount.</p>
+    ${F.legacy ? `<p class="warn">Your old dose said "${E(F.legacy)}". Pop it into Amount and Unit, or keep it in the Note.</p>` : ''}
+    <label class="label" for="f-note">Note</label>
+    <input id="f-note" class="input" name="note" maxlength="120" autocomplete="off" placeholder="With food" value="${E(F.note)}" data-fid="f-note">
     <span class="label" id="l-form">Form</span>
     ${segHtml('form', 'Form', FORMS_OPTS(), F.form)}
     <span class="label">Gumball colour</span>
     <div class="colours" role="group" aria-label="Gumball colour">${core.COLORS.map(c => `<button type="button" class="colour" data-act="colour" data-c="${c}" data-fid="col-${c}" aria-label="${COLOUR_NAMES[c] || c}" aria-pressed="${c === F.color}"><span class="gumball" style="--c:${c}"></span></button>`).join('')}</div>
     <span class="label">Reminders</span>
-    ${segHtml('mode', 'Reminder mode', [['times', 'Set times'], ['every', 'Every X']], F.mode)}
+    ${segHtml('mode', 'Reminder mode', [['times', 'Set times'], ['every', 'Every X'], ['asneeded', 'As needed']], F.mode)}
     <div data-wrap="times"${F.mode === 'times' ? '' : ' hidden'}>
       <div class="chips" data-chips>${chipsHtml(F.times)}<span class="addtime"><button type="button" class="chip chip--add sq" data-act="addtime" data-fid="addtime">+ Add time</button><input type="time" class="addtime__in" tabindex="-1" aria-hidden="true" data-addtime></span></div>
       <div class="addrow" data-addrow hidden><label class="sr-only" for="f-addtime">New time</label><input id="f-addtime" type="time" class="input" value="12:00"><button type="button" class="btn btn--sm btn--yellow" data-act="addconfirm">Add</button></div>
@@ -526,22 +893,31 @@ function formPage(el, id, re) {
         <div><label class="label" for="f-until">Until</label><input id="f-until" class="input" type="time" value="${F.until}" data-fid="f-until"></div></div>
       <p class="slip" aria-live="polite" data-summary>${E(summaryText(F))}</p>
     </div>
-    <span class="label">Repeat on</span>
-    <div class="days" role="group" aria-label="Repeat days" data-days>${DAY_ORDER.map(d => `<button type="button" class="day sq" data-act="day" data-d="${d}" data-fid="day-${d}" aria-label="${DAY_FULL[d]}" aria-pressed="${F.days.includes(d)}">${DAY_FULL[d][0]}</button>`).join('')}</div>
-    <p class="err" id="e-days" hidden>Pick at least one day.</p>
+    <div data-wrap="prn"${prn ? '' : ' hidden'}>
+      <p class="slip">No alarms, no schedule. It waits On the side on Today, next to an "I took one" button.</p>
+    </div>
+    <div data-chkbox role="status" aria-live="polite"></div>
+    ${limsHtml(F)}
+    <div data-wrap="days"${prn ? ' hidden' : ''}>
+      <span class="label">Repeat on</span>
+      <div class="days" role="group" aria-label="Repeat days" data-days>${DAY_ORDER.map(d => `<button type="button" class="day sq" data-act="day" data-d="${d}" data-fid="day-${d}" aria-label="${DAY_FULL[d]}" aria-pressed="${F.days.includes(d)}">${DAY_FULL[d][0]}</button>`).join('')}</div>
+      <p class="err" id="e-days" hidden>Pick at least one day.</p>
+    </div>
     <span class="label">Course ends</span>
     ${segHtml('ends', 'Course ends', [['ongoing', 'Ongoing'], ['date', 'On a date']], F.endOn ? 'date' : 'ongoing')}
     <div data-wrap="end"${F.endOn ? '' : ' hidden'}><label class="label" for="f-end">Last day</label><input id="f-end" class="input" type="date" min="${today}" value="${E(F.end)}" data-fid="f-end"><p class="err" id="e-end" hidden>Pick the last day.</p></div>
     <p class="help" data-endhelp>${F.endOn ? 'After the last day the alarms go quiet and it graduates.' : 'Keeps going until you pause or remove it.'}</p>
-    <span class="label">How to remind</span>
-    ${segHtml('remind', 'How to remind', [['alarm', 'Alarm'], ['notify', 'Notification'], ['silent', 'Silent']], F.remind)}
-    <p class="help" data-remindhelp>${REMIND_HELP[F.remind]}</p>
-    ${perm !== 'granted' ? `<p class="warn">Notifications are off, so Pillbell can only remind you while it's open. <a href="#/settings">Turn them on in Settings</a>.</p>` : ''}
-    <div class="acard" data-wrap="alarm"${F.remind === 'alarm' ? '' : ' hidden'}>
-      <div class="acard__row"><span class="acard__lbl">Sound<small>Shared by every alarm</small></span>
-        <button type="button" class="chip sq" data-act="sound" data-fid="sound" aria-label="Alarm sound: ${E(core.SOUNDS[F.sound]?.name || '')}. Tap to change and hear it">${I.speaker}<span data-soundname>${E(core.SOUNDS[F.sound]?.name || soundIds[0])}</span></button></div>
-      <div class="acard__row"><span class="acard__lbl">Ring until I respond<small>${F.ringUntil ? 'Keeps ringing for 5 minutes' : 'Gives up after 1 minute'}</small></span>
-        <button type="button" class="switch" role="switch" data-act="ring" data-fid="ring" aria-checked="${F.ringUntil}" aria-label="Ring until I respond"><span></span></button></div>
+    <div data-wrap="remind"${prn ? ' hidden' : ''}>
+      <span class="label">How to remind</span>
+      ${segHtml('remind', 'How to remind', [['alarm', 'Alarm'], ['notify', 'Notification'], ['silent', 'Silent']], F.remind)}
+      <p class="help" data-remindhelp>${REMIND_HELP[F.remind]}</p>
+      ${perm !== 'granted' ? `<p class="warn">Notifications are off, so Pillbell can only remind you while it's open. <a href="#/settings">Turn them on in Settings</a>.</p>` : ''}
+      <div class="acard" data-wrap="alarm"${F.remind === 'alarm' ? '' : ' hidden'}>
+        <div class="acard__row"><span class="acard__lbl">Sound<small>Shared by every alarm</small></span>
+          <button type="button" class="chip sq" data-act="sound" data-fid="sound" aria-label="Alarm sound: ${E(core.SOUNDS[F.sound]?.name || '')}. Tap to change and hear it">${I.speaker}<span data-soundname>${E(core.SOUNDS[F.sound]?.name || soundIds[0])}</span></button></div>
+        <div class="acard__row"><span class="acard__lbl">Ring until I respond<small>${F.ringUntil ? 'Keeps ringing for 5 minutes' : 'Gives up after 1 minute'}</small></span>
+          <button type="button" class="switch" role="switch" data-act="ring" data-fid="ring" aria-checked="${F.ringUntil}" aria-label="Ring until I respond"><span></span></button></div>
+      </div>
     </div>
     ${id ? `<div class="delzone" data-del>${delHtml(F)}</div>` : ''}
   </form>
@@ -549,6 +925,7 @@ function formPage(el, id, re) {
 </div>`;
   const r = el.querySelector('.app'), form = r.querySelector('form');
   let session = null;   // the chip added by the current time-picker session
+  let failing = false;  // the schedule check currently says no
 
   const $ = s => r.querySelector(s);
   const show = (s, on) => { const n = $(s); if (n) n.hidden = !on; };
@@ -560,20 +937,107 @@ function formPage(el, id, re) {
     sum.textContent = summaryText(F); sum.classList.toggle('is-bad', bad);
     const save = $('[data-save]'); save.disabled = bad;
   };
-  const renderChips = fresh => {
+  const renderChips = (fresh, stagger) => {
     const box = $('[data-chips]'), add = box.querySelector('.addtime');
     box.querySelectorAll('.chip[data-act="rmtime"]').forEach(c => c.remove());
-    add.insertAdjacentHTML('beforebegin', chipsHtml(F.times, fresh));
+    add.insertAdjacentHTML('beforebegin', chipsHtml(F.times, fresh, stagger));
   };
+  const showMode = () => {
+    const v = F.mode;
+    setSeg($('[data-seg="mode"]'), v);
+    show('[data-wrap="times"]', v === 'times'); show('[data-wrap="every"]', v === 'every'); show('[data-wrap="prn"]', v === 'asneeded');
+    show('[data-wrap="days"]', v !== 'asneeded'); show('[data-wrap="remind"]', v !== 'asneeded');
+  };
+  const setLimsOpen = open => {
+    F.limsOpen = open;
+    $('[data-act="lims"]').setAttribute('aria-expanded', String(open));
+    show('#lims-body', open);
+  };
+  const refreshLims = () => {
+    const ok = amtOk(F), mx = parseAmt(F.max), a = parseAmt(F.amt), sum = limSum(F);
+    $('[data-limsum]').textContent = sum;
+    show('[data-limsum2]', F.mode === 'asneeded' && sum === 'None set');
+    const maxIn = $('#f-max');
+    maxIn.disabled = !ok;
+    $('[data-limunit]').textContent = ok ? `${unitWord(F.unit)} in 24 h` : 'Pick an amount and unit first';
+    show('#h-max', ok);
+    if (!ok) { maxIn.classList.remove('is-bad'); show('#e-max', false); }
+    show('#e-maxlow', ok && mx > 0 && a > 0 && mx < a - 1e-9);
+    r.querySelectorAll('.gapchips input').forEach(i => { i.checked = Number(i.value) === F.minGap; });
+  };
+  const refreshFoot = () => {
+    const btn = $('[data-save]'), note = $('#save-note');
+    if (failing && !note) {
+      btn.insertAdjacentHTML('beforebegin', '<p class="ffoot__note" id="save-note"><span class="chk__ic" aria-hidden="true">!</span>These times break your limits. You can still save.</p>');
+      btn.setAttribute('aria-describedby', 'save-note');
+    } else if (!failing && note) { note.remove(); btn.removeAttribute('aria-describedby'); }
+    btn.textContent = failing ? 'Save anyway' : id ? 'Save changes' : 'Load it in';
+  };
+  const refreshChk = () => {
+    const box = $('[data-chkbox]'), model = chkModel(F);
+    failing = !!model;
+    let html = '';
+    if (FORM.chkOk && !model) {
+      html = `<div class="chk chk--ok" data-chk><div class="chk__hd"><span class="tag tag--ok stamp">SORTED</span><p class="chk__t">${E(FORM.chkOk)}</p></div>
+        <button type="button" class="ac sq" data-act="unfix" data-fid="unfix">Put my times back</button></div>`;
+    } else if (model) {
+      FORM.chkOk = null;
+      html = `<div class="chk" data-chk><div class="chk__hd"><span class="chk__ic" aria-hidden="true">!</span>
+          <div><p class="eyebrow eyebrow--red">Schedule check</p><p class="chk__t">These times break your limits.</p></div></div>
+        <ul class="chk__facts">${model.lines.map(l => `<li>${l}</li>`).join('')}</ul>
+        ${model.sug ? `<div class="chk__fix"><button type="button" class="btn btn--sm btn--yellow sq" data-act="fixit" data-fid="fixit" aria-describedby="chk-sug">Fix it for me</button>
+          <p class="chk__sug" id="chk-sug">Makes it ${model.sug.join(', ')}</p></div>` : ''}</div>`;
+    }
+    if (box.dataset.html !== html) {
+      const was = box.dataset.html;
+      box.innerHTML = html; box.dataset.html = html;
+      if (html && !was) box.firstElementChild.classList.add('rise');
+    }
+    refreshFoot();
+  };
+  const refresh = () => { refreshEvery(); refreshLims(); refreshChk(); };
+  // any edit of times or limits: the "SORTED" card has done its job
+  const edited = () => { FORM.chkOk = null; FORM.undo = null; refresh(); };
   const addTime = t => {
     if (!/^\d\d:\d\d$/.test(t)) return;
     if (session === t) return;
     if (session) F.times = F.times.filter(x => x !== session);
     if (F.times.includes(t)) { session = null; renderChips(); ctx.toast(`${t} is already on the list`); return; }
     F.times = [...F.times, t].sort(); session = t;
-    renderChips(t); show('#e-times', false);
+    renderChips(t); show('#e-times', false); edited();
   };
-  refreshEvery();
+  const fixIt = () => {
+    const model = chkModel(F); if (!model?.sug) return;
+    const sug = model.sug;
+    FORM.undo = { mode: F.mode, times: [...F.times], every: { ...F.every }, from: F.from, until: F.until };
+    const ev = F.mode === 'every' ? asEvery(sug) : null;
+    if (ev) {
+      F.every = ev.every; F.from = ev.from; F.until = ev.until;
+      $('#f-from').value = F.from; $('#f-until').value = F.until;
+      FORM.chkOk = `${sug.join(', ')}. All inside your limits.`;
+    } else {
+      const switched = F.mode !== 'times';
+      F.mode = 'times'; F.times = [...sug];
+      FORM.chkOk = `${switched ? `Switched to set times: ${sug.join(', ')}` : sug.join(', ')}. All inside your limits.`;
+      renderChips(null, !rm());
+    }
+    showMode(); show('#e-times', false); refresh();
+    $('[data-act="unfix"]')?.focus({ preventScroll: true });
+  };
+  const unfix = () => {
+    const u = FORM.undo; if (!u) return;
+    Object.assign(F, { mode: u.mode, times: u.times, every: u.every, from: u.from, until: u.until });
+    $('#f-from').value = F.from; $('#f-until').value = F.until;
+    FORM.chkOk = null; FORM.undo = null;
+    renderChips(); showMode(); refresh();
+    ($('[data-act="fixit"]') || $('[data-act="lims"]'))?.focus({ preventScroll: true });
+  };
+  const checkNum = (inp, errSel) => {
+    const bad = !inp.disabled && Number.isNaN(parseAmt(inp.value));
+    inp.classList.toggle('is-bad', bad); show(errSel, bad);
+    return bad;
+  };
+  refresh();
 
   r.addEventListener('click', e => {
     const segB = e.target.closest('[data-seg] button');
@@ -581,7 +1045,11 @@ function formPage(el, id, re) {
       const seg = segB.closest('[data-seg]'), v = segB.dataset.v, name = seg.dataset.seg;
       setSeg(seg, v);
       if (name === 'form') F.form = v;
-      if (name === 'mode') { F.mode = v; show('[data-wrap="times"]', v === 'times'); show('[data-wrap="every"]', v === 'every'); refreshEvery(); }
+      if (name === 'mode') {
+        F.mode = v; showMode();
+        if (v === 'asneeded' && !FORM.autoLims) { FORM.autoLims = true; setLimsOpen(true); }
+        edited();
+      }
       if (name === 'ends') {
         F.endOn = v === 'date'; show('[data-wrap="end"]', F.endOn);
         $('[data-endhelp]').textContent = F.endOn ? 'After the last day the alarms go quiet and it graduates.' : 'Keeps going until you pause or remove it.';
@@ -597,7 +1065,7 @@ function formPage(el, id, re) {
       const p = $('.pball'); p.style.setProperty('--c', F.color); replay(p, 'squash');
     } else if (act === 'rmtime') {
       const v = t.dataset.t; session = null;
-      const done = () => { F.times = F.times.filter(x => x !== v); renderChips(); $('[data-act="addtime"]')?.focus({ preventScroll: true }); };
+      const done = () => { F.times = F.times.filter(x => x !== v); renderChips(); edited(); $('[data-act="addtime"]')?.focus({ preventScroll: true }); };
       if (rm()) done(); else { t.classList.add('leaving'); setTimeout(done, 220); }
     } else if (act === 'addtime') {
       session = null;
@@ -612,15 +1080,18 @@ function formPage(el, id, re) {
       const [lo, hi, st] = F.every.unit === 'h' ? [1, 12, 1] : [15, 120, 15];
       const n = F.every.n + (act === 'inc' ? st : -st);
       F.every.n = Math.min(hi, Math.max(lo, F.every.unit === 'm' ? Math.round(n / 15) * 15 || 15 : n));
-      refreshEvery();
+      edited();
     } else if (act === 'unit') {
-      F.every = F.every.unit === 'h' ? { n: 30, unit: 'm' } : { n: 2, unit: 'h' }; refreshEvery();
+      F.every = F.every.unit === 'h' ? { n: 30, unit: 'm' } : { n: 2, unit: 'h' }; edited();
     } else if (act === 'day') {
       const d = Number(t.dataset.d);
       F.days = F.days.includes(d) ? F.days.filter(x => x !== d) : [...F.days, d].sort();
       t.setAttribute('aria-pressed', String(F.days.includes(d)));
       if (F.days.length) show('#e-days', false);
-    } else if (act === 'sound') {
+    } else if (act === 'lims') setLimsOpen(!F.limsOpen);
+    else if (act === 'fixit') fixIt();
+    else if (act === 'unfix') unfix();
+    else if (act === 'sound') {
       const ids = Object.keys(core.SOUNDS);
       F.sound = ids[(ids.indexOf(F.sound) + 1) % ids.length];
       $('[data-soundname]').textContent = core.SOUNDS[F.sound].name;
@@ -639,11 +1110,34 @@ function formPage(el, id, re) {
   r.addEventListener('input', e => {
     const t = e.target;
     if (t.id === 'f-name') { F.name = t.value; if (t.value.trim()) { t.classList.remove('is-bad'); show('#e-name', false); } }
-    else if (t.id === 'f-dose') F.dose = t.value;
     else if (t.id === 'f-note') F.note = t.value;
-    else if (t.id === 'f-from') { F.from = t.value; refreshEvery(); }
-    else if (t.id === 'f-until') { F.until = t.value; refreshEvery(); }
+    else if (t.id === 'f-amt') {
+      F.amt = t.value;
+      if (!Number.isNaN(parseAmt(t.value))) { t.classList.remove('is-bad'); show('#e-amt', false); }
+      if (!parseAmt(t.value) || F.unit) { $('#f-unit').classList.remove('is-bad'); show('#e-unit', false); }
+      edited();
+    } else if (t.id === 'f-unit') {
+      F.unit = t.value;
+      if (F.unit) { t.classList.remove('is-bad'); show('#e-unit', false); }
+      edited();
+    } else if (t.id === 'f-max') {
+      F.max = t.value;
+      if (!Number.isNaN(parseAmt(t.value))) { t.classList.remove('is-bad'); show('#e-max', false); }
+      edited();
+    } else if (t.name === 'gap') { F.minGap = Number(t.value); edited(); }
+    else if (t.id === 'f-from') { F.from = t.value; edited(); }
+    else if (t.id === 'f-until') { F.until = t.value; edited(); }
     else if (t.id === 'f-end') { F.end = t.value; t.classList.remove('is-bad'); show('#e-end', false); }
+  });
+  // Some browsers only fire change for select and radios
+  r.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'f-unit' && F.unit !== t.value) { F.unit = t.value; edited(); }
+    else if (t.name === 'gap' && F.minGap !== Number(t.value)) { F.minGap = Number(t.value); edited(); }
+  });
+  r.addEventListener('focusout', e => {
+    if (e.target.id === 'f-amt') checkNum(e.target, '#e-amt');
+    else if (e.target.id === 'f-max') checkNum(e.target, '#e-max');
   });
   $('[data-addtime]').addEventListener('change', e => addTime(e.target.value));
   $('#f-addtime').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-act="addconfirm"]').click(); } });
@@ -653,26 +1147,27 @@ function formPage(el, id, re) {
     const bad = [];
     const mark = (inputSel, errSel, on) => { if (inputSel) $(inputSel)?.classList.toggle('is-bad', on); show(errSel, on); if (on) bad.push(inputSel || errSel); };
     mark('#f-name', '#e-name', !F.name.trim());
-    if (F.mode === 'times') mark(null, '#e-times', !F.times.length); else if (!intervalTimes(F).length) bad.push('[data-summary]');
-    mark(null, '#e-days', !F.days.length);
+    mark('#f-amt', '#e-amt', Number.isNaN(parseAmt(F.amt)));
+    mark('#f-unit', '#e-unit', parseAmt(F.amt) > 0 && !F.unit);
+    if (amtOk(F)) mark('#f-max', '#e-max', Number.isNaN(parseAmt(F.max)));
+    if (F.mode === 'times') mark(null, '#e-times', !F.times.length);
+    else if (F.mode === 'every' && !intervalTimes(F).length) bad.push('[data-summary]');
+    if (F.mode !== 'asneeded') mark(null, '#e-days', !F.days.length);
     mark('#f-end', '#e-end', F.endOn && !/^\d{4}-\d\d-\d\d$/.test(F.end));
     if (bad.length) {
       replay($('[data-save]'), 'nope');
+      if (bad.includes('#f-max') && !F.limsOpen) setLimsOpen(true);
       const first = $(bad[0]); first?.scrollIntoView({ block: 'center', behavior: rm() ? 'auto' : 'smooth' });
-      if (first?.matches('input')) first.focus({ preventScroll: true });
+      if (first?.matches('input, select')) first.focus({ preventScroll: true });
       ctx.toast('A couple of things are missing.');
       return;
     }
-    const data = {
-      name: F.name.trim(), dose: F.dose.trim(), note: F.note.trim(), form: F.form, color: F.color, mode: F.mode,
-      times: [...F.times], every: { n: F.every.n, unit: F.every.unit }, from: F.from, until: F.until, days: [...F.days],
-      end: F.endOn ? F.end : '', remind: F.remind, ringUntil: F.ringUntil
-    };
+    const data = formData(F), stillFailing = !!chkModel(F);
     if (!core.ringing.length) core.stopSound();
     if (F.sound !== core.S.settings.sound && core.SOUNDS[F.sound]) core.setSetting('sound', F.sound);
     core.upsertMed(data, id || undefined);
     FORM.key = '';
-    ctx.toast(id ? 'Changes saved.' : `${data.name} is loaded in.`);
+    ctx.toast(stillFailing ? 'Saved. Your limits still say no to these times.' : id ? 'Changes saved.' : `${data.name} is loaded in.`);
     ctx.go(FORM.returnTo);
   });
   return { destroy() { if (!core.ringing.length) core.stopSound(); } };
@@ -695,15 +1190,16 @@ const pageMeds = page('meds', (el, arg, re) => {
   const card = (m, i) => {
     const conf = MEDS.confirm === m.id;
     const lines = [
-      [m.dose, m.form].filter(Boolean).join(' - '),
-      core.scheduleText(m) + (m.days.length === 7 ? '' : ` - ${core.daysText(m.days)}`),
+      [core.doseText(m), m.form].filter(Boolean).join(' - '),
+      m.mode === 'asneeded' ? 'As needed' : core.scheduleText(m) + (m.days.length === 7 ? '' : ` - ${core.daysText(m.days)}`),
+      core.hasLimits(m) ? { lim: limText(m) } : '',
       m.note,
       m.end ? `Last day ${fmtDate(m.end)}` : 'Ongoing'
     ].filter(Boolean);
     return `<article class="card mcard${re ? '' : ' rise'}" data-med="${E(m.id)}"${re ? '' : ` style="animation-delay:${Math.min(i, 10) * 60}ms"`}>
       <div class="mcard__top"><span class="gumball mball${m.paused ? ' gumball--napping' : ''}" aria-hidden="true" style="--c:${E(m.color)}">${m.paused ? 'zz' : ''}</span>
         <div class="mcard__body"><div class="mcard__name"><h2>${E(m.name)}</h2><span class="tag ${m.paused ? 'tag--later' : 'tag--ok'}">${m.paused ? 'NAPPING' : 'ACTIVE'}</span></div>
-        ${lines.map(l => `<p class="mcard__line">${E(l)}</p>`).join('')}</div></div>
+        ${lines.map(l => l.lim ? `<p class="mcard__line mcard__lim">${SHIELD}${E(l.lim)}</p>` : `<p class="mcard__line">${E(l)}</p>`).join('')}</div></div>
       ${conf ? `<div class="confirm" role="alert"><p>Say goodbye to ${E(m.name)}? Its alarms leave with it, and its past doses leave Stats.</p>
           <div class="btn-row"><button class="ac sq" data-act="keep" data-id="${E(m.id)}" data-fid="keep-${E(m.id)}">Keep it</button><button class="ac sq" style="background:var(--red-deep);color:#fff" data-act="remove" data-id="${E(m.id)}" data-fid="rm-${E(m.id)}">Remove</button></div></div>`
         : `<div class="mcard__acts"><a class="ac sq" href="#/edit/${encodeURIComponent(m.id)}" aria-label="Edit ${E(m.name)}" data-fid="edit-${E(m.id)}">Edit</a>
@@ -818,6 +1314,7 @@ const pageStats = page('stats', (el, arg, re) => {
           <div class="htrack" aria-hidden="true">${v > 0 ? `<div class="hfill${v < 1 ? ' hfill--part' : ''}" style="--v:${v};background:${E(p.med.color)};animation-delay:${300 + j * 80}ms"></div>` : ''}</div></div>`; }).join('')
           : '<p class="help" style="padding-bottom:10px">Nothing counted yet. Doses show up here once they are due.</p>'}
       </section>
+      ${core.S.meds.some(m => m.mode === 'asneeded') ? `<p class="fine">As-needed meds aren't scored. They have no schedule to keep.</p>` : ''}
       <p class="fine">Counted on this phone only. Nobody else sees your score.</p>
     </div>${nav('stats')}</div>`;
     const r = el.querySelector('.app');
@@ -1044,14 +1541,19 @@ function showResult(title, text) {
 function alarm(el, c, items) {
   bind(c);
   clearResult();
-  const list = (items || []).filter(Boolean);
+  WHOA.open?.cancel();
+  const list = (items || []).filter(Boolean).map(it => {
+    // would logging this dose now break a limit? (HOLD UP strip + the Whoa sheet on Gulped it)
+    const k = !it.test && core.hasLimits(it.med) ? core.checkTake(it.med.id, { skipKey: it.key }) : null;
+    return { ...it, hold: k && !k.ok ? k : null };
+  });
   if (!list.length) return;
   const n = list.length, test = list.every(i => i.test), first = list[0];
   const snoozeMin = core.S.settings.snooze;
   const colours = list.map(i => i.med.color).concat(['#7CCBFF', '#FFD84A', '#FF9EC4']);
   const shown = list.slice(0, 3);
   setMeta(META_ALARM);
-  el.innerHTML = `<div class="al ring">
+  el.innerHTML = `<div class="al ring${first.hold ? ' is-hold' : ''}">
     <p class="al__eyebrow">PSST... IT'S PILL O'CLOCK</p>
     <p class="al__time">${E(first.time)}</p>
     <div class="al__art" aria-hidden="true"><div class="al__artin">
@@ -1070,14 +1572,21 @@ function alarm(el, c, items) {
       <div class="al__floor"></div>
     </div></div>
     <div class="al__cards${n > 1 ? ' multi' : ''}">${shown.map((it, i) => {
-      const sub = [it.med.dose, it.med.note].filter(Boolean).join(' - ');
+      const sub = [it.test ? it.med.dose : core.doseText(it.med), it.med.note].filter(Boolean).join(' - ');
       const H = i === 0 && n === 1 ? 'h1' : 'h2';
-      return `<div class="al__card"><span class="gumball" aria-hidden="true" style="--c:${E(it.med.color)}"></span><div style="min-width:0">
-        <${H}>${E(it.med.name)}</${H}>${sub || n > 1 ? `<p>${E([sub, n > 1 ? it.time : ''].filter(Boolean).join(' - '))}</p>` : ''}</div></div>`;
+      let hold = '';
+      if (it.hold) {
+        const k = it.hold, mx = k.problems.find(p => p.type === 'max'), gp = k.problems.find(p => p.type === 'gap');
+        const txt = n > 1 ? 'Over your limit' : mx ? `That would make ${amt(mx.after, k.unit)} in 24 h, over your ${amt(mx.max, k.unit)} max.`
+          : `Only ${durText(Math.max(1, (Date.now() - gp.last) / 60e3))} since the last one. Your gap is ${core.gapText(gp.gap)}.`;
+        hold = `<p class="al__hold" id="al-hold-${i}"><span class="tag tag--navy">HOLD UP</span>${E(txt)}</p>`;
+      }
+      return `<div class="al__card${it.hold ? ' al__card--hold' : ''}"><span class="gumball" aria-hidden="true" style="--c:${E(it.med.color)}"></span><div style="min-width:0">
+        <${H}>${E(it.med.name)}</${H}>${sub || n > 1 ? `<p>${E([sub, n > 1 ? it.time : ''].filter(Boolean).join(' - '))}</p>` : ''}</div>${hold}</div>`;
     }).join('')}${n > 3 ? `<p class="al__more">+${n - 3} more</p>` : ''}</div>
     <div class="al__sp"></div>
     <div class="al__acts">
-      <button class="al__gulp sq" data-act="gulp">${n > 1 ? `Gulped all ${n}` : 'Gulped it'}</button>
+      <button class="al__gulp sq" data-act="gulp"${shown.some(i => i.hold) ? ` aria-describedby="${shown.map((it, i) => it.hold ? `al-hold-${i}` : '').filter(Boolean).join(' ')}"` : ''}>${n > 1 ? `Gulped all ${n}` : 'Gulped it'}</button>
       <div class="al__row"><button class="sq" data-act="snooze">${snoozeMin} more minutes</button><button class="sq" data-act="skip">${n > 1 ? 'Skip these' : 'Skip this one'}</button></div>
     </div>
   </div>`;
@@ -1086,14 +1595,37 @@ function alarm(el, c, items) {
   ringObs = new MutationObserver(() => { if (el.hidden) { ringObs.disconnect(); ringObs = null; if (!document.querySelector('.al-result')) setMeta(META); } });
   ringObs.observe(el, { attributes: true, attributeFilter: ['hidden'] });
   const box = el.querySelector('.al');
-  box.addEventListener('click', e => {
-    const t = e.target.closest('[data-act]'); if (!t) return;
+  // Take doses off the ringing list without logging them: they stay DUE on the receipt and do not ring again.
+  const release = keys => { core.snooze(keys); keys.forEach(k => { delete core.S.snooze[k]; }); core.save(); };
+  box.addEventListener('click', async e => {
+    const t = e.target.closest('[data-act]'); if (!t || WHOA.open) return;
     box.classList.remove('ring');
     const what = n > 1 ? plural(n, 'dose') : `${first.med.name} ${first.time}`;
     if (t.dataset.act === 'gulp') {
-      const keys = list.map(i => i.key);
-      keys.forEach(k => core.answer(k, 'taken'));
-      showResult(test ? "That's the ding." : 'Into the haul it goes.', test ? 'Test done. Nothing was logged.' : `${what} marked as taken.`);
+      const held = list.filter(i => i.hold), ok = list.filter(i => !i.hold);
+      if (!held.length) {
+        list.forEach(i => core.answer(i.key, 'taken'));
+        showResult(test ? "That's the ding." : 'Into the haul it goes.', test ? 'Test done. Nothing was logged.' : `${what} marked as taken.`);
+        return;
+      }
+      core.stopSound(); navigator.vibrate?.(0);   // the user has responded
+      const mixed = ok.length > 0;
+      const v = await whoa({ items: held.map(i => ({ med: i.med, c: i.hold })), inertEl: box, opener: t,
+        primary: mixed ? `Log the other ${ok.length}` : 'Not now', secondary: n > 1 ? `Log all ${n} anyway` : 'Log it anyway' });
+      if (!core.ringing.some(k => list.some(i => i.key === k))) return;   // answered elsewhere meanwhile
+      const heldWhat = held.length > 1 ? plural(held.length, 'dose') : `${held[0].med.name} ${held[0].time}`;
+      if (v === 'secondary') {
+        list.forEach(i => core.answer(i.key, 'taken'));
+        showResult('Into the haul it goes.', `${what} marked as taken.`);
+      } else if (v === 'primary' && mixed) {
+        ok.forEach(i => core.answer(i.key, 'taken'));
+        release(held.map(i => i.key));
+        showResult('Into the haul it goes.', `${ok.length > 1 ? plural(ok.length, 'dose') : `${ok[0].med.name} ${ok[0].time}`} marked as taken. ${heldWhat} ${held.length > 1 ? 'stay' : 'stays'} on today's receipt.`);
+      } else if (!mixed) {
+        release(held.map(i => i.key));
+        showResult(held.length > 1 ? 'Holding those.' : 'Holding that one.', `${heldWhat} ${held.length > 1 ? 'stay' : 'stays'} on today's receipt. Nothing was logged.`);
+      }
+      // mixed + Escape / scrim: back on the alarm screen, nothing logged yet
     } else if (t.dataset.act === 'snooze') {
       const back = core.hm(new Date(Date.now() + snoozeMin * 60e3));
       core.snooze();
