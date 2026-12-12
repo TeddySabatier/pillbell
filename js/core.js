@@ -363,7 +363,20 @@ export function startSound(seconds, sound = S.settings.sound) {
   const s = SOUNDS[sound] || SOUNDS.chime;
   for (let t = 0; t < seconds; t += s.period) s.play(t0 + t);
 }
-export function stopSound() { if (master) { try { master.disconnect(); } catch (e) { /* gone */ } master = null; } }
+export function stopSound() { if (master) { try { master.disconnect(); } catch (e) { /* gone */ } master = null; } stopBuzz(); }
+
+// ---------- vibration: buzzes in pulses for as long as the alarm rings ----------
+const BUZZ = [700, 300, 700, 300, 700];
+let buzzTimer = null;
+const canBuzz = () => 'vibrate' in navigator && navigator.userActivation?.hasBeenActive !== false;   // browsers refuse before a first tap
+function startBuzz(seconds) {
+  stopBuzz();
+  if (!canBuzz()) return;
+  const end = Date.now() + seconds * 1000;
+  const pulse = () => { if (Date.now() > end) return stopBuzz(); if (!document.hidden) navigator.vibrate(BUZZ); };
+  pulse(); buzzTimer = setInterval(pulse, 4000);
+}
+function stopBuzz() { if (buzzTimer) { clearInterval(buzzTimer); buzzTimer = null; if (canBuzz()) navigator.vibrate(0); } }
 
 // ---------- ringing ----------
 let ringStart = 0, ringSeconds = 120, blink = null;
@@ -386,7 +399,7 @@ function ring(keys, { test = false } = {}) {
   ringStart = Date.now();
   ringSeconds = test ? 8 : loud.some(d => d.med.ringUntil !== false) ? 300 : 60;
   startSound(ringSeconds);
-  if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([400, 200, 400, 200, 800]);   // browsers refuse before a first tap
+  startBuzz(ringSeconds);
   notify(loud.map(d => d.key), { silent: false });
   clearInterval(blink);
   blink = setInterval(() => { document.title = document.title === baseTitle ? "It's pill o'clock" : baseTitle; }, 1000);
@@ -396,7 +409,7 @@ function ring(keys, { test = false } = {}) {
 export function stopRing() {
   stopSound();
   clearInterval(blink); document.title = baseTitle;
-  if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(0);
+  stopBuzz();
   ringHooks.hide();
 }
 export function testAlarm() { unlock(); ring(['test'], { test: true }); }
@@ -419,7 +432,7 @@ async function notify(keys, { silent }) {
     const opts = {
       body: [d.med.dose, d.time].filter(Boolean).join(' · '), tag: k, renotify: true, requireInteraction: !silent,
       silent, icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', data: { key: k },
-      ...(silent ? {} : { vibrate: [400, 200, 400, 200, 800] }),
+      ...(silent ? {} : { vibrate: [700, 300, 700, 300, 700, 300, 700, 300, 700] }),
       actions: [{ action: 'taken', title: 'Gulped it' }, { action: 'snooze', title: `${S.settings.snooze} more min` }]
     };
     try { if (reg) await reg.showNotification(title, opts); else new Notification(title, opts); } catch (e) { /* ignore */ }
