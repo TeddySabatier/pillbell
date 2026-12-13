@@ -1,8 +1,12 @@
 // Pillbell core: everything that is not drawing. Storage, schedule, limits, calendar file, backups.
-// All data lives in this browser's localStorage. Nothing is sent anywhere.
+// All data lives in this browser's localStorage, with a copy in IndexedDB for the service worker
+// (sw.js imports this same file to work out which doses are due when a push wakes it).
+// With notifications on, only the dose times go to the push server (js/push.js).
+import * as idb from './idb.js';
 
 const KEY = 'pillbell.v2';
 const OLD_KEY = 'pillbell.v1';
+const LS = typeof localStorage !== 'undefined' ? localStorage : null;   // null inside the service worker
 export const WINDOW = 2 * 3600e3;   // a dose counts as due for 2 h after its time, then as missed
 export const COLORS = ['#FF9A52', '#FFD84A', '#7CCBFF', '#B79CFF', '#FF8FC7', '#7FE0A8', '#FF6B6B', '#FFFFFF'];
 export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -57,8 +61,10 @@ export function normalizeMed(m) {
 }
 
 function load() {
+  try { return parse(JSON.parse(LS.getItem(KEY) || LS.getItem(OLD_KEY))); } catch (e) { return fresh(); }
+}
+function parse(s) {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD_KEY));
     if (s && Array.isArray(s.meds)) {
       const f = fresh();
       const st = s.settings || {};   // older versions also kept alarm sound, snooze and ring state: dropped
@@ -75,17 +81,23 @@ const migrateLog = log => log;
 export let S = load();
 const listeners = new Set();
 export const onChange = fn => listeners.add(fn);
+// The service worker's copy: meds, log and extras (settings stay with the page).
+export const mirror = () => idb.set('state', { meds: S.meds, log: S.log, extra: S.extra }).catch(() => {});
 export function save() {
-  localStorage.setItem(KEY, JSON.stringify(S));
+  LS?.setItem(KEY, JSON.stringify(S));
+  mirror();
   listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
 }
+// Service worker only: use the copy read from IndexedDB as the data.
+export function adopt(copy) { S = parse(copy); }
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 
-(function prune() {
+if (LS) (function prune() {
   const cut = ymd(addDays(new Date(), -120));
   for (const k of Object.keys(S.log)) if (k.slice(0, 10) < cut) delete S.log[k];
   S.extra = S.extra.filter(e => ymd(new Date(e.t)) >= cut);
-  localStorage.setItem(KEY, JSON.stringify(S));
+  LS.setItem(KEY, JSON.stringify(S));
+  mirror();
 })();
 
 // ---------- schedule ----------
@@ -386,6 +398,18 @@ export function wipe() { const theme = S.settings.theme; S = fresh(); S.settings
 // the imported calendar no longer matches the medications.
 export function calSig() {
   return JSON.stringify(S.meds.filter(m => isActive(m) && timesOf(m).length).map(m => [m.id, m.name, m.dose, m.note, timesOf(m), m.days, m.end]).sort());
+}
+// What the push server gets: one entry per dose time with its days and end date. No names, no doses.
+export function pushSlots() {
+  const map = new Map();
+  for (const m of S.meds) {
+    if (!isActive(m)) continue;
+    for (const t of timesOf(m)) {
+      const k = `${t}|${m.days}|${m.end}`;
+      if (!map.has(k)) map.set(k, m.end ? { t, days: m.days, end: m.end } : { t, days: m.days });
+    }
+  }
+  return [...map.values()].sort((a, b) => a.t.localeCompare(b.t));
 }
 export const hasScheduled = () => S.meds.some(m => isActive(m) && timesOf(m).length);
 // 'empty' nothing to put in a calendar · 'none' never added · 'stale' meds changed since · 'ok'

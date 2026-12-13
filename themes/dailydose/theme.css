@@ -484,3 +484,20 @@ input[type="time"].input,input[type="date"].input{min-width:0}
 .rw .cal__b p{margin-top:8px;color:var(--ink);overflow-wrap:anywhere}
 .cal__b .k{margin-right:4px}
 .rw .cal__b .cal__x{font-style:italic;color:var(--ink-2)}
+
+/* Notifications card + switch: a boxed ink toggle, the slug slides to the right when on */
+.pushcard .setup__hd{gap:8px;justify-content:flex-start}
+.pushcard .setup__hd > svg{flex-shrink:0}
+.pushcard .setup__hd h3{flex:1;min-width:0}
+.pushcard .setup__hd .stamp{font-size:12px;padding:1px 5px;flex-shrink:0}
+.pushcard .setup__hd .tag{flex-shrink:0;white-space:nowrap}
+.rw .pushcard__st{margin-top:2px;color:var(--ink);font-weight:700}
+.pushcard .btn svg{flex-shrink:0}
+.switch{position:relative;flex-shrink:0;width:52px;height:30px;margin:7px 0;padding:0;border:var(--line) solid var(--ink);border-radius:0;background:var(--paper);cursor:pointer}
+.switch::before{content:'';position:absolute;inset:-8px 0}   /* 44px tap height */
+.switch span{position:absolute;top:3px;left:3px;width:21px;height:21px;background:var(--ink);transition:transform .18s var(--ease-soft,ease)}
+.switch[aria-checked="true"]{background:var(--ink)}
+.switch[aria-checked="true"] span{transform:translateX(22px);background:var(--paper)}
+.switch:disabled{opacity:.5;cursor:wait}
+.app .switch:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.switch span{transition:none}}

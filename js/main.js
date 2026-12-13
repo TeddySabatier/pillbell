@@ -1,6 +1,7 @@
 // App shell: picks the theme, routes between pages, keeps the Today page's clock fresh.
 import * as core from './core.js';
 import { THEMES, themeById } from './themes.js';
+import * as push from './push.js';
 
 const $ = s => document.querySelector(s);
 const app = $('#app'), toastEl = $('#toast');
@@ -19,7 +20,10 @@ const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platfo
 const standalone = () => matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ctx = {
-  core, THEMES, toast, go, isIOS, standalone, reduceMotion,
+  core, push, THEMES, toast, go,
+  // Calendar state for nudges (Today slip, "your calendar needs the new file" toasts): 'push' while
+  // notifications are on, so nothing asks for the calendar file. Settings shows core.calendarState() as is.
+  calState: () => (push.isOn() ? 'push' : core.calendarState()), isIOS, standalone, reduceMotion,
   get route() { return route; },
   canInstall: () => !!installEvt,
   install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); },
@@ -65,6 +69,7 @@ function render(navigated = false) {
 }
 
 core.onChange(() => { if (LIVE.has(app.dataset.page)) render(); });
+push.onStatus(() => { if (app.dataset.page === 'settings') render(); });
 
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (LIVE.has(app.dataset.page)) render(); });
 window.addEventListener('appinstalled', () => { installEvt = null; toast('Pillbell is on your home screen'); });
@@ -73,8 +78,11 @@ window.addEventListener('appinstalled', () => { installEvt = null; toast('Pillbe
 (async function start() {
   await loadTheme();
   if ('serviceWorker' in navigator) {
-    // Older versions showed (and could pre-schedule) notifications: clear any that are left.
-    navigator.serviceWorker.register('sw.js').then(reg => reg.getNotifications?.()).then(ns => (ns || []).forEach(n => n.close())).catch(() => {});
+    // A module worker: sw.js imports core.js to work out what a push should show.
+    // Notifications from older versions (no dose key) are cleared; dose notifications stay.
+    navigator.serviceWorker.register('sw.js', { type: 'module' })
+      .then(reg => reg.getNotifications?.()).then(ns => (ns || []).forEach(n => { if (!n.data?.key) n.close(); })).catch(() => {});
+    push.start();
   }
   if (location.search) history.replaceState(null, '', location.pathname + location.hash);   // old notification links
   // First launch: show the setup page before anything else.

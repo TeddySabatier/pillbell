@@ -164,6 +164,7 @@ function meterState(used, max, amount) {
 }
 
 const I = {
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17v-6a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21.5h4M12 3v2"/></svg>',
   today: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21L16 8"/><circle cx="17.5" cy="6" r="3"/></svg>',
   meds: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="12" rx="1.5"/><path d="M3 11h18M8 7V5h8v2"/></svg>',
   add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
@@ -408,8 +409,8 @@ function todayHtml(M, intro) {
     </section>
     <section class="striker" aria-label="Next match">${strikerHtml(M)}</section>
     <div class="eb lhd"><span>Today's matches</span><span>Lit = taken</span></div>
-    <div class="list" data-scroll>${calCardHtml(core.calendarState())}${list}${spareHtml(M, intro)}
-      <p class="eb foot">Close cover before striking · Everything stays on this phone</p>
+    <div class="list" data-scroll>${calCardHtml(ctx.calState())}${list}${spareHtml(M, intro)}
+      <p class="eb foot">Close cover before striking · ${ctx.push.isOn() ? 'Only dose times leave this phone' : 'Everything stays on this phone'}</p>
     </div>
   </div>
   ${nav('today')}
@@ -1292,11 +1293,24 @@ const pageStats = page('stats', (el, arg, re) => {
 // =====================================================================
 // S06 SETTINGS + first-run WELCOME
 // =====================================================================
+// Notifications: web push from the Pillbell server, shown by the service worker even when the phone is locked.
+const PUSH_TAG = { on: ['tag--ok', 'On'], error: ['tag--hold', 'Check'], denied: ['tag--off', 'Blocked'] };
+function pushSetHtml() {
+  const p = ctx.push.status(), on = p.state === 'on' || p.state === 'error', can = ['off', 'on', 'error', 'busy'].includes(p.state), tag = PUSH_TAG[p.state];
+  return `<section class="card pushset" aria-labelledby="push-h">
+    <div class="srow srow--wrap"><span class="pushset__ic" aria-hidden="true">${I.bell}</span>
+      <div class="srow__body"><div class="calset__hd"><h3 id="push-h">Notifications</h3>${tag ? `<span class="tag ${tag[0]}">${tag[1]}</span>` : ''}</div></div>
+      ${can ? `<button type="button" class="switch sq" role="switch" aria-checked="${on}" aria-labelledby="push-h" data-act="push" data-fid="push"${p.state === 'busy' ? ' disabled' : ''}><span></span></button>` : ''}
+      <p class="pushset__line" role="status">${E(p.line)}</p>
+      ${on ? `<button type="button" class="btn btn--sm btn--ghost sq pushset__test" data-act="pushtest" data-fid="pushtest">Send a test</button>` : ''}</div>
+  </section>`;
+}
 const SET = { howOpen: false, calOpen: false, confirm: null, file: null };
 const CAL_TAG = { ok: ['tag--ok', 'Up to date'], stale: ['tag--hold', 'Needs updating'], none: ['tag--off', 'Not added'], empty: ['tag--off', 'Nothing to add'] };
 // Settings, first card: the calendar is the reminder. State tag, the file, and the "own calendar" steps.
 function calSetHtml() {
-  const st = core.calendarState(), [cls, word] = CAL_TAG[st];
+  const st = core.calendarState(), [cls, word] = CAL_TAG[st], push = ctx.push.isOn();
+  const tag = !push || st === 'ok' || st === 'stale' ? `<span class="tag ${cls}">${word}</span>` : '';
   const lead = {
     ok: 'Every scheduled dose is an event in your Pillbell calendar. It rings even when your phone is locked. Change a med and Pillbell tells you to update it.',
     stale: 'Your meds changed since the last file. Delete the Pillbell calendar and add the new file.',
@@ -1305,7 +1319,7 @@ function calSetHtml() {
   }[st];
   const btn = st === 'empty' ? '' : `<button class="btn btn--sm ${st === 'ok' ? 'btn--ghost' : 'btn--yellow'} sq" data-act="ics" data-fid="ics">${st === 'stale' ? 'Get the new file' : st === 'ok' ? 'Get it again' : 'Add to calendar'}</button>`;
   return `<section class="card calset" id="cal" aria-labelledby="calset-h">
-    <div class="srow srow--wrap"><div class="srow__body"><div class="calset__hd"><h3 id="calset-h">Your calendar rings</h3><span class="tag ${cls}">${word}</span></div><p>${lead}</p></div>${btn ? `<div class="srow__acts">${btn}</div>` : ''}</div>
+    <div class="srow srow--wrap"><div class="srow__body"><div class="calset__hd"><h3 id="calset-h">${push ? "Or use your phone's calendar" : 'Your calendar rings'}</h3>${tag}</div><p>${lead}</p></div>${btn ? `<div class="srow__acts">${btn}</div>` : ''}</div>
     <p class="calset__prn">As-needed meds aren't in the calendar. Log them in Pillbell when you take one.</p>
     <details class="calhelp"${SET.calOpen ? ' open' : ''}><summary class="calhelp__s sq" data-fid="calhelp">Keep it in its own calendar${I.chevDown}</summary>
       <div class="calhelp__b">
@@ -1343,7 +1357,7 @@ async function installAction(act, redraw) {
   else return false;
   return true;
 }
-const privacyHtml = () => `<div class="privacy">${I.lock}<p><b>Everything stays on this phone.</b> No account, no cloud, no tracking.</p></div>
+const privacyHtml = () => `<div class="privacy">${I.lock}<p><b>Everything stays on this phone.</b> ${ctx.push.isOn() ? 'No account, no tracking. For notifications, only your dose times go to the Pillbell server.' : 'No account, no cloud, no tracking.'}</p></div>
   <p class="fine">Pillbell is a planner and a log, not medical advice.</p>`;
 
 const pageSettings = page('settings', (el, arg, re) => {
@@ -1356,6 +1370,7 @@ const pageSettings = page('settings', (el, arg, re) => {
     el.innerHTML = `<div class="app"><div class="page${intro ? ' enter' : ''}" data-scroll>
       <h1 class="A ptitle">SETTINGS</h1>
       <h2 class="eb sec">Reminders</h2>
+      ${pushSetHtml()}
       ${calSetHtml()}
       <h2 class="eb sec">Home screen</h2>
       <section class="card">${installHtml()}</section>
@@ -1388,7 +1403,9 @@ const pageSettings = page('settings', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await installAction(act, f => draw(false, f))) return;
-      if (act === 'ics') exportCal(true);
+      if (act === 'push') toast(await (ctx.push.isOn() ? ctx.push.disable() : ctx.push.enable()));
+      else if (act === 'pushtest') toast(await ctx.push.test());
+      else if (act === 'ics') exportCal(true);
       else if (act === 'export') { core.exportBackup(); toast('Backup saved to your downloads.'); }
       else if (act === 'import') { const f = r.querySelector('[data-file]'); f.value = ''; f.click(); }
       else if (act === 'cancel') { const was = SET.confirm; SET.confirm = null; SET.file = null; draw(false, was === 'wipe' ? 'wipe' : 'import'); }

@@ -555,3 +555,15 @@ html[data-theme="sunarc"] #toast.show{animation:toastIn .4s var(--ease-soft) bot
   html[data-theme="sunarc"] *,html[data-theme="sunarc"] *::before,html[data-theme="sunarc"] *::after{animation:none!important;transition:none!important}
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
 }
+
+/* Notifications card + switch: a little sun that rises across a dune-coloured track */
+.pushc{margin-bottom:12px;padding-bottom:14px}
+.pushc .calc__hd h3{flex:1 1 auto}
+.pushc__test{margin-top:12px}
+.switch{position:relative;flex-shrink:0;width:56px;height:32px;margin:-6px 0;padding:0;border-radius:var(--r-pill);border:var(--line) solid var(--ink);background:var(--dune);cursor:pointer;box-sizing:border-box;transition:background-color .25s var(--ease-glide)}
+.switch span{position:absolute;top:3px;left:3px;width:23px;height:23px;border-radius:50%;background:var(--paper);border:var(--line) solid var(--ink);box-sizing:border-box;transition:transform .38s var(--ease-soft),background-color .25s var(--ease-glide)}
+.switch[aria-checked="true"]{background:var(--gold)}
+.switch[aria-checked="true"] span{transform:translateX(24px);background:var(--sun)}
+.switch:disabled{opacity:.5;cursor:wait}
+html[data-theme="sunarc"] .switch:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.switch,.switch span{transition:none}}

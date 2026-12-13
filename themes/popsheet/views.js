@@ -171,6 +171,7 @@ const I = {
   add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   stats: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V12M12 20V5M19 20v-9M3 21h18"/></svg>',
   settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle class="knob" cx="9" cy="7" r="2.6"/><circle class="knob" cx="15" cy="17" r="2.6"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M12 3v2"/><circle class="dot" cx="12" cy="20.5" r="1.8"/></svg>',
   cal: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle class="dot" cx="12" cy="15" r="2"/></svg>',
   x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   xPop: '<svg viewBox="0 0 24 24" fill="none" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path class="rmx" d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -254,7 +255,7 @@ function prnModel(m, now) {
   }
   return { m, c, list, max, used: c.used, st, sig: [m.id, m.amount, m.unit, m.maxDay, m.minGap, m.name, m.color, list.map(x => x.t).join(','), st?.text].join('|') };
 }
-const sigOf = M => M.doses.map(d => d.key + d.show).join() + '/' + core.S.meds.length + '/' + M.prn.map(p => p.sig).join(';') + '/' + (M.target?.key || '') + '/' + core.calendarState();
+const sigOf = M => M.doses.map(d => d.key + d.show).join() + '/' + core.S.meds.length + '/' + M.prn.map(p => p.sig).join(';') + '/' + (M.target?.key || '') + '/' + ctx.calState();
 
 // Module-level so animations survive main.js re-rendering the page after every save.
 const T = { busy: false, popTail: null, resealed: null, prevV: null, sig: '', shine: true };
@@ -395,8 +396,9 @@ function looseHtml(M, intro) {
 }
 
 // Reminders live in the phone's calendar: a compact card only while it is missing or out of date.
+// Notifications on ('push'): no card, the calendar is optional.
 function calCardHtml(intro) {
-  const st = core.calendarState();
+  const st = ctx.calState();
   if (st !== 'none' && st !== 'stale') return '';
   const stale = st === 'stale';
   return `<section class="calc${stale ? ' calc--stale' : ''}${intro ? ' rise' : ''}" aria-labelledby="calc-t">
@@ -412,14 +414,15 @@ function todayHtml(M, intro) {
   const date = M.now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
   return `<div class="app">
     <header class="hd${intro ? ' enter' : ''}"><div><p class="eyebrow">${E(date)}</p><h1 class="title">Pop sheet</h1></div>
-      ${(() => { const cs = core.calendarState(), due = cs === 'none' || cs === 'stale';
+      ${(() => { const cs = ctx.calState(), due = cs === 'none' || cs === 'stale';
+        if (cs === 'push') return `<a class="hdbtn sq" href="#/settings" data-act="calhow" data-fid="calhd" aria-label="Notifications are on, in Settings">${I.bell}</a>`;
         return `<a class="hdbtn sq${due ? ' is-due' : ''}" href="#/settings" data-act="calhow" data-fid="calhd" aria-label="${due ? 'Calendar reminders need setting up, in Settings' : 'Calendar reminders, in Settings'}">${I.cal}</a>`; })()}</header>
     ${heroHtml(M)}
     <div class="today-scroll${intro ? ' enter' : ''}" data-scroll>
       ${calCardHtml(intro)}
       ${sheetHtml(M, intro && T.shine)}
       ${looseHtml(M, intro)}
-      <p class="fine" style="margin:0">Your sheet lives on this phone only. No cloud, no account.</p>
+      <p class="fine" style="margin:0">${ctx.push.isOn() ? 'Your sheet lives on this phone. Only dose times go out, for notifications.' : 'Your sheet lives on this phone only. No cloud, no account.'}</p>
     </div>
     ${nav('today')}
   </div>`;
@@ -889,7 +892,7 @@ function formPage(el, id, re) {
     ${segHtml('ends', 'Course ends', [['ongoing', 'Ongoing'], ['date', 'On a date']], F.endOn ? 'date' : 'ongoing')}
     <div data-wrap="end"${F.endOn ? '' : ' hidden'}><label class="label" for="f-end">Last day</label><input id="f-end" class="input" type="date" min="${today}" value="${E(F.end)}" data-fid="f-end"><p class="err" id="e-end" hidden>Pick the last day.</p></div>
     <p class="help" data-endhelp>${END_HELP(F.endOn)}</p>
-    <p class="help calnote" data-wrap="calnote"${prn ? ' hidden' : ''}>${I.cal}<span>Your phone's calendar does the ringing. After you save, Today hands you ${id ? 'a fresh' : 'the'} calendar file.</span></p>
+    <p class="help calnote" data-wrap="calnote"${prn ? ' hidden' : ''}>${I.cal}<span>${ctx.push.isOn() ? 'Notifications do the ringing. They pick up your changes by themselves when you save.' : `Your phone's calendar does the ringing. After you save, Today hands you ${id ? 'a fresh' : 'the'} calendar file.`}</span></p>
     ${id ? `<div class="delzone" data-del>${delHtml(F)}</div>` : ''}
   </form>
   <footer class="ffoot"><button type="submit" form="medform" class="btn btn--pop btn--block sq" data-save data-fid="save">${saveLabel()}</button></footer>
@@ -1342,15 +1345,30 @@ const CAL_STATE = {
   ok: ['UP TO DATE', 'tag--ok', 'Up to date. Changed a med? This card will say so.', 'Get the file again'],
   empty: ['', '', 'Nothing scheduled yet. Add a med with set times and it can go in.', '']
 };
-// Settings, first card: the phone's calendar is the reminder.
+// Notifications: web push from the Pillbell server, shown even when the phone is locked.
+const PUSH_TAG = { on: ['ON', 'tag--ok'], error: ['CHECK', 'tag--lemon'], denied: ['BLOCKED', 'tag--miss'] };
+function pushHtml() {
+  const p = ctx.push.status(), on = p.state === 'on' || p.state === 'error', can = ['off', 'on', 'error', 'busy'].includes(p.state);
+  const [tg, cls] = PUSH_TAG[p.state] || [];
+  return `<div class="cd pushcard">
+      <div class="rw"><span class="rw__ic" aria-hidden="true">${I.bell}</span><div class="rw__body">
+        <div class="pushrow"><h3 id="push-h">Notifications${tg ? `<span class="tag ${cls}">${tg}</span>` : ''}</h3>
+          ${can ? `<button type="button" class="switch" role="switch" aria-checked="${on}" aria-labelledby="push-h" data-act="push" data-fid="push"${p.state === 'busy' ? ' disabled' : ''}><span></span></button>` : ''}</div>
+        <p class="strong" role="status">${E(p.line)}</p>
+        ${on ? `<button type="button" class="chip sq pushtest" data-act="pushtest" data-fid="pushtest">Send a test</button>` : ''}</div></div>
+    </div>`;
+}
+// Settings, first cards: notifications, then the phone's calendar.
 function calendarHtml() {
   const st = core.calendarState(), [tg, cls, line, btn] = CAL_STATE[st] || CAL_STATE.none;
+  const alt = ctx.push.isOn(), showTag = tg && (!alt || st === 'ok' || st === 'stale');
   return `<h2 class="eyebrow sec">REMINDERS</h2>
+    ${pushHtml()}
     <div class="cd calset">
-      <div class="rw rw--wrap"><div class="rw__body"><h3>Your phone's calendar${tg ? `<span class="tag ${cls}">${tg}</span>` : ''}</h3>
+      <div class="rw rw--wrap"><div class="rw__body"><h3>${alt ? "Or use your phone's calendar" : "Your phone's calendar"}${showTag ? `<span class="tag ${cls}">${tg}</span>` : ''}</h3>
         <p>Each scheduled dose becomes a calendar event. It rings even when your phone is locked. Pillbell keeps track of what you took.</p>
         <p class="strong" role="status">${E(line)}</p></div>
-        ${btn ? `<button class="btn btn--sm ${st === 'ok' ? 'btn--ghost' : 'btn--pop'} sq calset__go" data-act="ics" data-fid="ics">${btn}</button>` : ''}</div>
+        ${btn ? `<button class="btn btn--sm ${st === 'ok' || alt ? 'btn--ghost' : 'btn--pop'} sq calset__go" data-act="ics" data-fid="ics">${btn}</button>` : ''}</div>
       <div class="rw cal"><div class="rw__body"><button class="cal__hd sq" data-act="cal" data-fid="cal" aria-expanded="${SET.calOpen}" aria-controls="cal-help"><span>Keep it in its own calendar</span>${I.down}</button>
         <div class="cal__body" id="cal-help"${SET.calOpen ? '' : ' hidden'}>
           <p>Every event is labelled Pillbell, so one search finds them all.</p>
@@ -1386,7 +1404,7 @@ async function setupAction(act, t, redraw) {
   else return false;
   return true;
 }
-const privacyHtml = () => `<div class="privacy">${I.lock}<p>Everything stays on this phone. No account, no cloud, no tracking.</p></div>`;
+const privacyHtml = () => `<div class="privacy">${I.lock}<p>${ctx.push.isOn() ? 'Your meds stay on this phone. No account, no tracking. For notifications, only your dose times go to the Pillbell server.' : 'Everything stays on this phone. No account, no cloud, no tracking.'}</p></div>`;
 
 const pageSettings = page('settings', (el, arg, re) => {
   let alive = true;
@@ -1431,7 +1449,9 @@ const pageSettings = page('settings', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await setupAction(act, t, f => draw(false, f))) return;
-      if (act === 'cal') { SET.calOpen = !SET.calOpen; draw(false, 'cal'); }
+      if (act === 'push') toast(await (ctx.push.isOn() ? ctx.push.disable() : ctx.push.enable()));
+      else if (act === 'pushtest') toast(await ctx.push.test());
+      else if (act === 'cal') { SET.calOpen = !SET.calOpen; draw(false, 'cal'); }
       else if (act === 'ics') {
         SET.calOpen = true;   // the steps are the next thing to read
         if (core.exportIcs()) { const msg = 'Open the file and add it to a calendar named Pillbell. Steps below.'; toast(msg, null, 8000); say(msg); }

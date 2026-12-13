@@ -540,3 +540,15 @@ html[data-theme="lidbox"] body:has(.ffoot) #toast,html[data-theme="lidbox"] body
   html[data-theme="lidbox"] *,html[data-theme="lidbox"] *::before,html[data-theme="lidbox"] *::after{animation:none!important;transition:none!important}
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
 }
+
+/* Notifications switch: a little lid that slides across its well */
+.tag--block{background:var(--verm-deep);color:var(--cream)}
+.pushcard{margin-bottom:10px}
+.pushcard .sr__h{flex-wrap:nowrap}
+.switch{position:relative;flex-shrink:0;width:56px;height:32px;margin-left:auto;padding:0;border-radius:var(--r-pill);border:2px solid var(--navy-3);background:var(--well);cursor:pointer;transition:background .2s,border-color .2s}
+.switch span{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--ink-4);box-shadow:var(--lid-bevel);transition:transform .22s var(--ease-hinge),background .2s}
+.switch[aria-checked="true"]{background:var(--mint);border-color:var(--mint)}
+.switch[aria-checked="true"] span{transform:translateX(24px);background:var(--cream)}
+.switch:disabled{opacity:.5;cursor:wait}
+html[data-theme="lidbox"] .switch:focus-visible{outline:3px solid var(--pop);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.switch,.switch span{transition:none}}

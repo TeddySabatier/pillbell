@@ -154,6 +154,7 @@ async function flyToMeter(btn, meter, color) {
 }
 
 const I = {
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/></svg>',
   today: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="7"/><path d="M7 16h10l-1 6H8z"/></svg>',
   meds: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="16" r="4.5"/><circle cx="17" cy="16" r="4.5"/><circle cx="12" cy="7" r="4.5"/></svg>',
   add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>',
@@ -258,7 +259,7 @@ function todayModel(now = new Date()) {
   const globe = globeOrder(doses.filter(d => OPEN.has(d.st)));
   const target = globe[0] && globe[0].st !== 'missed' ? globe[0] : null;
   const prn = core.S.meds.filter(m => m.mode === 'asneeded' && core.isActive(m)).map(m => prnModel(m, now));
-  return { now, doses, prn, cal: core.calendarState(), N: doses.length, C: doses.filter(d => d.st !== 'before').length, globe, target, taken: doses.filter(d => d.st === 'taken'), missed: doses.filter(d => d.st === 'missed') };
+  return { now, doses, prn, cal: ctx.calState(), N: doses.length, C: doses.filter(d => d.st !== 'before').length, globe, target, taken: doses.filter(d => d.st === 'taken'), missed: doses.filter(d => d.st === 'missed') };
 }
 function prnModel(m, now) {
   const c = core.checkTake(m.id, { now: +now });
@@ -1236,7 +1237,7 @@ function formPage(el, id, re) {
     const data = formData(F), stillFailing = !!chkModel(F);
     core.upsertMed(data, id || undefined);
     FORM.key = '';
-    const cal = core.calendarState() === 'stale' ? ' Your calendar needs the new file.' : '';
+    const cal = ctx.calState() === 'stale' ? ' Your calendar needs the new file.' : '';
     ctx.toast(stillFailing ? `Saved. Your limits still say no to these times.${cal}` : id ? `Changes saved.${cal}` : `${data.name} is loaded in.${cal}`);
     ctx.go(FORM.returnTo);
   });
@@ -1296,7 +1297,7 @@ const pageMeds = page('meds', (el, arg, re) => {
     const redraw = focusSel => { ctx.go('#/meds'); if (focusSel) el.querySelector(focusSel)?.focus(); };
     if (t.dataset.act === 'nap') {
       core.setPaused(id, !m.paused);
-      const cal = core.calendarState() === 'stale' ? ' Your calendar needs the new file.' : '';
+      const cal = ctx.calState() === 'stale' ? ' Your calendar needs the new file.' : '';
       ctx.toast(m.paused ? `${m.name} is napping.${cal}` : `${m.name} is back in the machine.${cal}`);
     } else if (t.dataset.act === 'ask') { MEDS.confirm = id; redraw(`[data-fid="keep-${CSS.escape(id)}"]`); }
     else if (t.dataset.act === 'keep') { MEDS.confirm = null; redraw(`[data-fid="ask-${CSS.escape(id)}"]`); }
@@ -1408,6 +1409,17 @@ const pageStats = page('stats', (el, arg, re) => {
 const SET = { howOpen: false, calOpen: false, confirm: null, file: null };
 // The calendar: state tag, what it means, the button that matches it.
 const CAL_TAG = { ok: '<span class="tag tag--ok">UP TO DATE</span>', stale: '<span class="tag tag--hold">NEEDS UPDATING</span>', none: '<span class="tag tag--missed">NOT ADDED</span>', empty: '<span class="tag tag--later">NOTHING YET</span>' };
+// Notifications: web push from the Pillbell server, shown by the service worker even when the phone is locked.
+const PUSH_TAG = { on: '<span class="tag tag--ok">ON</span>', error: '<span class="tag tag--hold">CHECK</span>', denied: '<span class="tag tag--missed">BLOCKED</span>' };
+function pushCardHtml() {
+  const p = ctx.push.status(), on = p.state === 'on' || p.state === 'error', can = ['off', 'on', 'error', 'busy'].includes(p.state);
+  return `<div class="card scard pushcard"><div class="srow"><span class="ic">${I.bell}</span><div class="srow__body">
+      <div class="pushrow"><h3 id="push-h">Notifications ${PUSH_TAG[p.state] || ''}</h3>
+        ${can ? `<button type="button" class="switch" role="switch" aria-checked="${on}" aria-labelledby="push-h" data-act="push" data-fid="push"${p.state === 'busy' ? ' disabled' : ''}><span></span></button>` : ''}</div>
+      <p role="status">${E(p.line)}</p>
+      ${on ? `<button class="btn btn--sm btn--ghost sq" style="margin-top:10px" data-act="pushtest" data-fid="pushtest">${I.bell}Send a test</button>` : ''}
+    </div></div></div>`;
+}
 function calCardHtml() {
   const st = core.calendarState();
   const txt = {
@@ -1419,7 +1431,7 @@ function calCardHtml() {
   const btn = st === 'empty' ? ''
     : `<button class="btn btn--sm ${st === 'ok' ? 'btn--ghost' : 'btn--yellow'} sq" style="margin-top:10px" data-act="ics" data-fid="ics">${I.cal}${st === 'stale' ? 'Get the new file' : st === 'ok' ? 'Download the file again' : 'Add to calendar'}</button>`;
   return `<div class="card scard"><div class="srow"><span class="ic">${I.cal}</span><div class="srow__body">
-      <h3>Your phone's calendar ${CAL_TAG[st]}</h3>
+      <h3>${ctx.push.isOn() ? `Or use your phone's calendar ${st === 'ok' || st === 'stale' ? CAL_TAG[st] : ''}` : `Your phone's calendar ${CAL_TAG[st]}`}</h3>
       <p>${txt}</p>${btn}
       <p class="calnote">As-needed meds aren't in the calendar. Log them in Pillbell, On the side on Today.</p>
       <details class="caldet" data-caldet${SET.calOpen ? ' open' : ''}><summary data-fid="caldet">Keep it in its own calendar<svg class="lims__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
@@ -1463,6 +1475,7 @@ const pageSettings = page('settings', (el, arg, re) => {
     el.innerHTML = `<div class="app"><div class="pg${intro ? ' enter' : ''}" data-scroll>
       <h1 class="title" style="margin:0 2px">Settings</h1>
       <h2 class="eyebrow sec">REMINDERS</h2>
+      ${pushCardHtml()}
       ${calCardHtml()}
       <h2 class="eyebrow sec">ON YOUR PHONE</h2>
       <div class="card scard">${installRowHtml()}</div>
@@ -1482,7 +1495,7 @@ const pageSettings = page('settings', (el, arg, re) => {
       </div>
       <h2 class="eyebrow sec">LOOK</h2>
       <div class="card scard"><a class="linkrow" href="#/themes" data-fid="themes">${I.balls}<div class="srow__body"><h3>Theme</h3><p>${E(theme.name)}. Pick the look you like.</p></div><span class="tag tag--navy">IN USE</span>${I.chev}</a></div>
-      <div class="privacy">${I.lock}<div><b>Everything stays on this phone.</b><span>No account, no cloud, no tracking.</span></div></div>
+      <div class="privacy">${I.lock}<div><b>Everything stays on this phone.</b><span>${ctx.push.isOn() ? 'No account, no tracking. For notifications, only your dose times go to the Pillbell server.' : 'No account, no cloud, no tracking.'}</span></div></div>
       <p class="fine">Pillbell keeps track, it isn't medical advice. Follow your prescriber's instructions.</p>
     </div>${nav('settings')}</div>`;
     const r = el.querySelector('.app');
@@ -1498,7 +1511,9 @@ const pageSettings = page('settings', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await setupAction(act, t, f => draw(false, f))) return;
-      if (act === 'ics') {
+      if (act === 'push') ctx.toast(await (ctx.push.isOn() ? ctx.push.disable() : ctx.push.enable()));
+      else if (act === 'pushtest') ctx.toast(await ctx.push.test());
+      else if (act === 'ics') {
         if (core.exportIcs()) { SET.calOpen = true; ctx.toast('Open the file and add it to a calendar named Pillbell. Steps below.'); }   // saves: the card redraws
         else ctx.toast('Nothing to put in a calendar yet.');
       }
@@ -1535,7 +1550,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
           <p>Tap a dose when it's down the hatch. Pillbell checks your limits first, and as-needed meds live On the side.</p></div></div>
         ${installRowHtml()}
       </div>
-      <div class="privacy">${I.lock}<div><b>Everything stays on this phone.</b><span>No account, no cloud, no tracking.</span></div></div>
+      <div class="privacy">${I.lock}<div><b>Everything stays on this phone.</b><span>${ctx.push.isOn() ? 'No account, no tracking. For notifications, only your dose times go to the Pillbell server.' : 'No account, no cloud, no tracking.'}</span></div></div>
       <p class="fine">Pillbell keeps track, it isn't medical advice.</p>
     </div>
     <footer class="wfoot"><button class="btn btn--primary btn--block sq" data-act="first" data-fid="first">Load your first gumball</button>

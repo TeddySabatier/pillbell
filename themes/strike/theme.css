@@ -555,3 +555,19 @@ html[data-theme="strike"] #toast[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
+
+/* ---------- notifications: a striker-strip switch with a match-head knob ---------- */
+.pushset{margin-bottom:10px;padding-bottom:4px}
+.pushset .srow{align-items:center}
+.pushset__ic{width:30px;height:30px;flex-shrink:0;display:grid;place-items:center}
+.pushset__ic svg{width:26px;height:26px;fill:none;stroke:var(--peach);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pushset .srow__body{flex:1 1 120px}
+.pushset__line{width:100%;margin:0 0 4px!important;font-size:14px;line-height:1.35;color:var(--cream-2)}
+.pushset__test{margin:2px 0 8px}
+.switch{position:relative;flex-shrink:0;width:58px;height:32px;padding:0;border-radius:var(--r-pill);border:1.5px solid var(--outline);background:var(--striker) var(--sand);cursor:pointer;transition:background-color .2s,border-color .2s}
+.switch span{position:absolute;top:3px;left:3px;width:23px;height:23px;border-radius:var(--head-shape);background:var(--outline);box-shadow:var(--head-shade);transition:transform .2s var(--ease-soft),background-color .2s}
+.switch[aria-checked="true"]{background-color:var(--red-deep);border-color:var(--peach)}
+.switch[aria-checked="true"] span{transform:translateX(26px);background:var(--flame-2)}
+.switch:disabled{opacity:.5;cursor:wait}
+.switch:focus-visible{outline:3px solid var(--peach);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.switch,.switch span{transition:none}}
