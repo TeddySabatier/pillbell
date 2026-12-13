@@ -2,7 +2,7 @@
 import * as core from './js/core.js';
 import * as idb from './js/idb.js';
 
-const V = 'pillbell-v5-1';
+const V = 'pillbell-v5-2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js', 'js/idb.js', 'js/push.js',
@@ -95,7 +95,7 @@ self.addEventListener('push', e => e.waitUntil((async () => {
   // otherwise): the test message, or a silent one that is closed at once.
   if (((await idb.get('test')) || 0) > +now) {
     await idb.del('test');
-    return self.registration.showNotification('Pillbell notifications work', { body: 'Your doses will show up like this, even when the phone is locked.', tag: 'pillbell-test', icon, badge });
+    return self.registration.showNotification('Pillbell notifications work', { body: 'Your doses will show up like this, even when the phone is locked.', tag: 'pillbell-test', renotify: true, icon, badge });
   }
   await self.registration.showNotification('Pillbell', { body: 'Nothing due right now.', tag: 'pillbell-quiet', silent: true, icon, badge });
   for (const n of await self.registration.getNotifications({ tag: 'pillbell-quiet' })) n.close();
