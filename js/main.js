@@ -69,7 +69,7 @@ function render(navigated = false) {
 }
 
 core.onChange(() => { if (LIVE.has(app.dataset.page)) render(); });
-push.onStatus(() => { if (app.dataset.page === 'settings') render(); });
+push.onStatus(() => { if (['settings', 'welcome'].includes(app.dataset.page)) render(); });
 
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (LIVE.has(app.dataset.page)) render(); });
 window.addEventListener('appinstalled', () => { installEvt = null; toast('Pillbell is on your home screen'); });

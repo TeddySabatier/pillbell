@@ -559,3 +559,5 @@ html[data-theme="popsheet"] #toast.show{animation:toastUp .3s var(--ease-soft) b
 .switch:focus-visible{outline:3px solid var(--peach);outline-offset:3px}
 .pushtest{margin-top:10px}
 @media (prefers-reduced-motion:reduce){.switch,.switch span{transition:none}}
+.wpush{margin-top:10px}
+.rw .calnote{margin-top:10px!important;font-size:13px}

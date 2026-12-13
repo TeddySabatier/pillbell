@@ -1316,7 +1316,7 @@ function installBits() {
 }
 // First run: how the box works now (fill lids, the calendar rings, home screen).
 function setupHtml() {
-  const filled = core.S.meds.length > 0, calSt = ctx.calState(), cal = calSt === 'ok' || calSt === 'push', ins = installBits();
+  const filled = core.S.meds.length > 0, ins = installBits(), p = ctx.push.status(), cal = p.state === 'unsupported' ? core.calendarState() === 'ok' : p.state === 'on';
   const done = [filled, cal, ins.installed], n = done.filter(Boolean).length;
   const step = (no, h, tag, ok, p, extra, btns) => `<div class="step"><span class="step__n" aria-hidden="true">${no}</span><div class="step__b">
     <div class="step__h"><h3>${h}</h3>${ok ? `<span class="tag tag--mint stamp">${tag}</span>` : ''}</div><p>${p}</p>${extra}${btns ? `<div class="btns">${btns}</div>` : ''}</div></div>`;
@@ -1324,9 +1324,20 @@ function setupHtml() {
     <div class="setup__hd"><h2 class="eb eb--cream" id="su-h">HOW THE BOX WORKS</h2><span class="setup__n">${n} of 3</span>
       <span class="minilids" aria-hidden="true">${done.map(d => `<i class="${d ? 'op' : ''}"></i>`).join('')}</span></div>
     ${step(1, 'Fill your lids', 'DONE', filled, 'One medication, one colour, all its times. Pillbell logs every dose and checks your limits.', '', '')}
-    ${step(2, 'Add them to your calendar', calSt === 'push' ? 'NOTIFYING' : 'ADDED', cal, "Your phone's calendar does the reminding: it rings even when your phone is locked. Once a lid is filled, tap Add to calendar on Today.", '', '')}
+    ${remindStep(step, p, cal)}
     ${step(3, 'Put Pillbell on your home screen', 'DONE', ins.installed, ins.p, ins.steps, ins.btns)}
   </section>`;
+}
+// Step 2: notifications when this phone can have them, the calendar file when it can't.
+function remindStep(step, p, ok) {
+  if (p.state === 'unsupported') return step(2, 'Add them to your calendar', 'ADDED', ok, "Your phone's calendar does the reminding: it rings even when your phone is locked. Once a lid is filled, tap Add to calendar on Today.", '', '');
+  const on = p.state === 'on', canBtn = ['off', 'busy', 'error'].includes(p.state);
+  const line = on ? 'Each lid pops up on your phone when it is due, even when it is locked. Log it right from the notification.'
+    : p.state === 'off' || p.state === 'busy' ? 'Each lid pops up when it is due, even when your phone is locked. Only the times go to the Pillbell server.'
+    : E(p.line);
+  const btn = canBtn ? `<div class="btns"><button class="b b--pop sq" data-act="wpush" data-fid="wpush"${p.state === 'busy' ? ' disabled' : ''}>Turn on notifications</button></div>` : '';
+  const note = on ? '' : `<p class="step__note">Rather not? Your phone's calendar can ring instead: tap Add to calendar on Today.</p>`;
+  return step(2, 'Let the box nudge you', 'ON', on, line, btn + note, '');
 }
 async function setupAction(act, redraw) {
   if (act === 'install') { await ctx.install(); redraw(); }
@@ -1422,7 +1433,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
     if (!alive) return;
     el.innerHTML = `<div class="app"><div class="pg${intro ? ' enter' : ''}" data-scroll>
       <h1 class="ttl">Quick setup</h1>
-      <p class="sub">Pillbell keeps the plan and the log. Your phone's calendar does the ringing.</p>
+      <p class="sub">Pillbell keeps the plan and the log, and makes sure you hear about each lid.</p>
       ${setupHtml()}
       ${PRIVACY()}
     </div>
@@ -1434,6 +1445,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await setupAction(act, f => draw(false, f))) return;
+      if (act === 'wpush') { ctx.toast(await ctx.push.enable()); return; }
       if (act === 'first' || act === 'skip') { e.preventDefault(); core.setSetting('onboarded', true); ctx.go(act === 'first' ? '#/add' : '#/today'); }
     });
   }

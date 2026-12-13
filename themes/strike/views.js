@@ -1433,17 +1433,29 @@ const pageSettings = page('settings', (el, arg, re) => {
   return { destroy() { alive = false; } };
 });
 
+// First run, step 2: notifications when this phone can have them, the calendar file when it can't.
+function welcomeRemindHtml() {
+  const p = ctx.push.status();
+  if (p.state === 'unsupported') return `<div class="srow"><div class="srow__body"><h3>2. Add them to your calendar</h3><p>One file. Your phone's calendar rings at every dose, even when it's locked. As-needed meds stay out of it.</p></div></div>`;
+  const on = p.state === 'on', pitch = p.state === 'off' || p.state === 'busy' || p.state === 'error';
+  return `<div class="srow srow--wrap"><div class="srow__body"><div class="calset__hd"><h3>2. Let your phone strike first</h3>${on ? '<span class="tag tag--ok">On</span>' : ''}</div>
+    <p>${on ? 'Each dose pops up when it\'s due, even when your phone is locked. Light it right from the notification.'
+      : pitch ? 'Each dose pops up when it\'s due, even when your phone is locked. Only the times go to the Pillbell server.'
+      : E(p.line)}</p>
+    ${pitch ? `<button type="button" class="btn btn--sm btn--yellow sq wpush" data-act="wpush" data-fid="wpush"${p.state === 'busy' ? ' disabled' : ''}>Turn on notifications</button>` : ''}
+    ${on ? '' : '<p class="wnote">Rather not? Your phone\'s calendar can ring instead: Add to calendar on Today.</p>'}</div></div>`;
+}
 const pageWelcome = page('welcome', (el, arg, re) => {
   let alive = true;
   function draw(intro, focusFid) {
     if (!alive) return;
     el.innerHTML = `<div class="app"><div class="page${intro ? ' enter' : ''}" data-scroll>
       <h1 class="A ptitle">QUICK SETUP</h1>
-      <p class="lede">Pillbell keeps the plan and the log. Your phone's calendar does the ringing.</p>
+      <p class="lede">Pillbell keeps the plan and the log, and makes sure your phone rings at every dose.</p>
       <section class="card setup" aria-labelledby="setup-h">
         <div class="setup__hd"><h2 class="eb eb--peach" id="setup-h">How it works</h2><div class="sms" aria-hidden="true"><span class="sm"></span><span class="sm"></span><span class="sm"></span></div></div>
         <div class="srow"><div class="srow__body"><h3>1. Fill the box</h3><p>Add your meds, their times, and any limits from the leaflet.</p></div></div>
-        <div class="srow"><div class="srow__body"><h3>2. Add them to your calendar</h3><p>One file. Your phone's calendar rings at every dose, even when it's locked. As-needed meds stay out of it.</p></div></div>
+        ${welcomeRemindHtml()}
         <div class="srow"><div class="srow__body"><h3>3. Strike it here</h3><p>Took one? Light its match. Pillbell keeps the score and watches your limits.</p></div></div>
       </section>
       <section class="card setup2">${installHtml()}</section>
@@ -1457,6 +1469,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await installAction(act, f => draw(false, f))) return;
+      if (act === 'wpush') { toast(await ctx.push.enable()); return; }
       if (act === 'first' || act === 'skip') { core.setSetting('onboarded', true); ctx.go(act === 'first' ? '#/add' : '#/today'); }
     });
   }

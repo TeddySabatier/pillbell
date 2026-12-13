@@ -571,3 +571,5 @@ html[data-theme="strike"] #toast[hidden]{display:none}
 .switch:disabled{opacity:.5;cursor:wait}
 .switch:focus-visible{outline:3px solid var(--peach);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){.switch,.switch span{transition:none}}
+.wpush{margin:8px 0 2px}
+.srow p.wnote{margin-top:8px!important;padding-top:6px;border-top:1px dashed var(--dash);font-size:13px;color:var(--dim)}

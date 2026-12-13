@@ -501,3 +501,6 @@ input[type="time"].input,input[type="date"].input{min-width:0}
 .switch:disabled{opacity:.5;cursor:wait}
 .app .switch:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){.switch span{transition:none}}
+.wpush .btn svg{flex-shrink:0}
+.rw .wpush__alt{margin-top:8px;font-style:italic;font-size:13px}
+.rw .wpush__keep{margin-top:8px}

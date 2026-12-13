@@ -552,3 +552,4 @@ html[data-theme="lidbox"] body:has(.ffoot) #toast,html[data-theme="lidbox"] body
 .switch:disabled{opacity:.5;cursor:wait}
 html[data-theme="lidbox"] .switch:focus-visible{outline:3px solid var(--pop);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){.switch,.switch span{transition:none}}
+.step p.step__note{margin-top:10px!important;padding:8px 10px;border-radius:10px;background:#E6D8BC;font-size:13px;color:var(--ink-cream-2)}

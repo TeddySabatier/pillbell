@@ -1353,6 +1353,21 @@ const pageSettings = page('settings', (el, arg, re) => {
   return { destroy() { alive = false; } };
 });
 
+// First run, step 1: notifications when this phone can have them, the calendar file when it can't.
+function welcomeRemindHtml(num) {
+  const p = ctx.push.status(), keep = '<p>Pillbell keeps the record: what you took, what you skipped, and your safety limits.</p>';
+  if (p.state === 'unsupported') return `<div class="rw"><div class="rw__hd"><b class="pd">${num}</b><h3>Your calendar does the ringing</h3></div>
+            <p>A web app can't ring a locked phone. Your phone's calendar can. Once your meds are on file, Today hands you a calendar file with every scheduled dose.</p>
+            ${keep}</div>`;
+  const on = p.state === 'on', btn = ['off', 'busy', 'error'].includes(p.state);
+  return `<div class="rw wpush"><div class="rw__hd"><b class="pd">${num}</b><h3>Stop the presses: your dose is due</h3>${on ? '<span class="stamp">ON</span>' : ''}</div>
+            <p>${on ? 'Each dose pops up when it is due, even when your phone is locked. Log it right from the notification.'
+              : p.state === 'off' || p.state === 'busy' ? 'Turn on notifications and each dose pops up when it is due, even when your phone is locked. Only the times go to the Pillbell server.'
+              : E(p.line)}</p>
+            ${btn ? `<div class="btn-row"><button type="button" class="btn btn--sm btn--inks sq" data-act="wpush" data-fid="wpush"${p.state === 'busy' ? ' disabled' : ''}>${I.bell}Turn on notifications</button></div>` : ''}
+            ${on ? '' : `<p class="wpush__alt">Rather not? Your phone's calendar can ring instead: Add to calendar on Today.</p>`}
+            ${keep.replace('<p>', '<p class="wpush__keep">')}</div>`;
+}
 const pageWelcome = page('welcome', (el, arg, re) => {
   let alive = true;
   function draw(intro, focusFid) {
@@ -1361,9 +1376,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
       ${secHead({ section: 'First edition', title: 'Quick setup', deck: 'Two things to know, then the presses roll.' })}
       <div class="page turn${intro ? ' turn-in' : ''}" data-scroll>
         <section class="setup" aria-labelledby="setup-h"><div class="setup__hd"><h2 class="k" id="setup-h">Getting set up</h2></div>
-          <div class="rw"><div class="rw__hd"><b class="pd">1.</b><h3>Your calendar does the ringing</h3></div>
-            <p>A web app can't ring a locked phone. Your phone's calendar can. Once your meds are on file, Today hands you a calendar file with every scheduled dose.</p>
-            <p>Pillbell keeps the record: what you took, what you skipped, and your safety limits.</p></div>
+          ${welcomeRemindHtml('1.')}
           ${installHtml('2.')}
         </section>${PRIVACY()}</div>
       <footer class="wfoot foot-cta"><button type="button" class="btn btn--red sq" data-act="first" data-fid="first">Place your first listing</button>
@@ -1374,6 +1387,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await setupAction(act, f => draw(false, f))) return;
+      if (act === 'wpush') { toast(await ctx.push.enable()); return; }
       if (act === 'first' || act === 'skip') { core.setSetting('onboarded', true); ctx.go(act === 'first' ? '#/add' : '#/today'); }
     });
   }

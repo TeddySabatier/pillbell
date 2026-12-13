@@ -1389,7 +1389,7 @@ function installHtml(num) {
     const steps = ctx.isIOS
       ? `<li>In Safari, tap the Share button.</li><li>Choose "Add to Home Screen", then Add.</li><li>Open Pillbell from the new icon.</li>`
       : `<li><b>iPhone, Safari:</b> tap Share, then "Add to Home Screen".</li><li><b>Android, Chrome:</b> tap the menu, then "Install app".</li><li>Open Pillbell from the new icon.</li>`;
-    body = `<p>It opens full screen like any app, so your sheet is one tap away when the calendar rings.</p>
+    body = `<p>It opens full screen like any app, so your sheet is one tap away when a dose is due.</p>
       <div class="btn-row" style="flex-wrap:wrap">${ctx.canInstall() ? `<button class="chip is-on sq" data-act="install" data-fid="install">Install Pillbell</button>` : ''}
       <button class="chip sq" data-act="how" data-fid="how" aria-expanded="${SET.howOpen}" aria-controls="how-steps">${SET.howOpen ? 'Hide the steps' : installed ? 'Show the steps again' : 'Show me how'}</button></div>
       <div id="how-steps"${SET.howOpen ? '' : ' hidden'}><ol class="steps">${steps}</ol>${installed ? '' : `<div class="btn-row" style="flex-wrap:wrap"><button class="chip is-on sq" data-act="didit" data-fid="didit">I've done it</button></div>`}</div>`;
@@ -1481,6 +1481,20 @@ const pageSettings = page('settings', (el, arg, re) => {
   return { destroy() { alive = false; } };
 });
 
+// First run, step 1: notifications when this phone can have them, the calendar file when it can't.
+function welcomeRemindHtml() {
+  const p = ctx.push.status();
+  if (p.state === 'unsupported') return `<div class="rw"><span class="rw__ic" aria-hidden="true">${I.cal}</span><div class="rw__body"><h3>1. Your calendar rings</h3>
+          <p>A web app can't ring while your phone is locked. Your calendar can. Add a med, then tap Add to calendar on Today, and every scheduled dose lands there.</p>
+          <p>Pillbell keeps the sheet: what you took, your limits, which meds to keep apart. As-needed meds stay out of the calendar; log those here.</p></div></div>`;
+  const on = p.state === 'on', pitch = p.state === 'off' || p.state === 'busy' || p.state === 'error';
+  return `<div class="rw"><span class="rw__ic" aria-hidden="true">${I.bell}</span><div class="rw__body"><h3>1. Your sheet pings you${on ? '<span class="tag tag--ok">ON</span>' : ''}</h3>
+          <p>${on ? 'Each dose pops up when it is due, even when your phone is locked. Log it right from the notification.'
+            : pitch ? 'Each dose pops up when it is due, even when your phone is locked. Only the times go to the Pillbell server.'
+            : E(p.line)}</p>
+          ${pitch ? `<button type="button" class="btn btn--sm btn--pop sq wpush" data-act="wpush" data-fid="wpush"${p.state === 'busy' ? ' disabled' : ''}>Turn on notifications</button>` : ''}
+          ${on ? '' : `<p class="calnote">${I.cal}<span>Rather not? Your phone's calendar can ring instead: Add to calendar on Today.</span></p>`}</div></div>`;
+}
 const pageWelcome = page('welcome', (el, arg, re) => {
   let alive = true;
   function draw(intro, focusFid) {
@@ -1491,9 +1505,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
       <div class="pg${intro ? ' enter' : ''}" data-scroll style="padding-top:0">
       <h2 class="eyebrow sec">HOW IT WORKS</h2>
       <div class="cd">
-        <div class="rw"><span class="rw__ic" aria-hidden="true">${I.cal}</span><div class="rw__body"><h3>1. Your calendar rings</h3>
-          <p>A web app can't ring while your phone is locked. Your calendar can. Add a med, then tap Add to calendar on Today, and every scheduled dose lands there.</p>
-          <p>Pillbell keeps the sheet: what you took, your limits, which meds to keep apart. As-needed meds stay out of the calendar; log those here.</p></div></div>
+        ${welcomeRemindHtml()}
         ${installHtml(2)}
       </div>
       ${privacyHtml()}
@@ -1507,6 +1519,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await setupAction(act, t, f => draw(false, f))) return;
+      if (act === 'wpush') { toast(await ctx.push.enable()); return; }
       if (act === 'first' || act === 'skip') { core.setSetting('onboarded', true); ctx.go(act === 'first' ? '#/add' : '#/today'); }
     });
   }

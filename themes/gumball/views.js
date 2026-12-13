@@ -1536,6 +1536,19 @@ const pageSettings = page('settings', (el, arg, re) => {
   return { destroy() { alive = false; } };
 });
 
+// First run: notifications when this phone can have them, the calendar file when it can't.
+function welcomeRemindHtml() {
+  const p = ctx.push.status();
+  if (p.state === 'unsupported') return `<div class="srow"><span class="ic">${I.cal}</span><div class="srow__body"><h3>Your calendar does the reminding</h3>
+    <p>It rings even when your phone is locked. Load your meds, then tap Add to calendar on Today and every scheduled dose goes in.</p></div></div>`;
+  const on = p.state === 'on';
+  return `<div class="srow"><span class="ic">${I.bell}</span><div class="srow__body"><h3>Pillbell taps you on the shoulder${on ? '<span class="tag tag--ok stamp">ON</span>' : ''}</h3>
+    <p>${on ? 'Each dose pops up when it is due, even when your phone is locked. Tap Gulped it right from the notification.'
+      : p.state === 'off' || p.state === 'busy' ? 'Turn on notifications and each dose pops up when it is due, even when your phone is locked. Only the times go to the Pillbell server.'
+      : E(p.line)}</p>
+    ${p.state === 'off' || p.state === 'busy' || p.state === 'error' ? `<button class="btn btn--sm btn--yellow sq" style="margin-top:10px" data-act="wpush" data-fid="wpush"${p.state === 'busy' ? ' disabled' : ''}>${I.bell}Turn on notifications</button>` : ''}
+    ${on ? '' : '<p class="calnote">Rather not? Your phone\'s calendar can ring instead: Add to calendar on Today.</p>'}</div></div>`;
+}
 const pageWelcome = page('welcome', (el, arg, re) => {
   let alive = true;
   function draw(intro, focusFid) {
@@ -1544,8 +1557,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
       <h1 class="title" style="margin:0 2px">Quick setup</h1>
       <p class="sub">How the machine works, in three gumballs.</p>
       <div class="card scard">
-        <div class="srow"><span class="ic">${I.cal}</span><div class="srow__body"><h3>Your calendar does the reminding</h3>
-          <p>It rings even when your phone is locked. Load your meds, then tap Add to calendar on Today and every scheduled dose goes in.</p></div></div>
+        ${welcomeRemindHtml()}
         <div class="srow"><span class="ic">${I.tick}</span><div class="srow__body"><h3>Pillbell keeps track</h3>
           <p>Tap a dose when it's down the hatch. Pillbell checks your limits first, and as-needed meds live On the side.</p></div></div>
         ${installRowHtml()}
@@ -1561,6 +1573,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await setupAction(act, t, f => draw(false, f))) return;
+      if (act === 'wpush') { ctx.toast(await ctx.push.enable()); return; }
       if (act === 'first' || act === 'skip') { core.setSetting('onboarded', true); ctx.go(act === 'first' ? '#/add' : '#/today'); }
     });
   }

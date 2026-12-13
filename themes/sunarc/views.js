@@ -1494,13 +1494,26 @@ function installParts() {
   return { body, btn };
 }
 // First run: two steps. The calendar is the reminder; Pillbell keeps the log and the limits.
+// Step 1 of first run: notifications when this phone can have them, the calendar file when it can't.
+function remindStep() {
+  const p = ctx.push.status(), calOk = core.calendarState() === 'ok';
+  if (p.state === 'unsupported') return { done: calOk, html: `<div class="srow"><span class="srow__n" aria-hidden="true">1</span><div class="srow__b"><h3>Reminders live in your calendar</h3>
+      <p>Your phone's calendar rings even when the phone is locked. Add your meds, then tap Add to calendar on Today. Pillbell keeps the log and the limits.</p></div>${calOk ? stampTag('DONE') : ''}</div>` };
+  const on = p.state === 'on', can = ['off', 'busy', 'error'].includes(p.state);
+  const txt = on ? 'Each dose pops up when it is due, even when your phone is locked. Log it right from the notification.'
+    : p.state === 'off' || p.state === 'busy' ? 'Each dose pops up when it is due, even when your phone is locked. Only the times go to the Pillbell server.'
+    : E(p.line);
+  return { done: on || calOk, html: `<div class="srow"><span class="srow__n" aria-hidden="true">1</span><div class="srow__b"><h3>Let the sun nudge you</h3>
+      <p${can || on ? '' : ' role="status"'}>${txt}</p>
+      ${can ? `<button type="button" class="btn btn--sun btn--sm sq setup__push" data-act="wpush" data-fid="wpush"${p.state === 'busy' ? ' disabled' : ''}>${I.bell}Turn on notifications</button>` : ''}
+      ${on ? '' : '<p class="setup__alt">Rather not? Your phone\'s calendar can ring instead: Add to calendar on Today.</p>'}</div>${on ? stampTag('ON') : ''}</div>` };
+}
 function setupHtml() {
-  const cal = ['ok', 'push'].includes(ctx.calState()), home = installed(), n = [cal, home].filter(Boolean).length, ins = installParts();
+  const r = remindStep(), cal = r.done, home = installed(), n = [cal, home].filter(Boolean).length, ins = installParts();
   return `<section class="card setup" aria-labelledby="setup-h">
     <div class="setup__hd"><h2 class="k" id="setup-h">Getting set up</h2><span class="setup__n" aria-live="polite">${n} of 2</span>
       <span class="pips" aria-hidden="true">${[cal, home].map(d => `<i${d ? ' class="on"' : ''}></i>`).join('')}</span></div>
-    <div class="srow"><span class="srow__n" aria-hidden="true">1</span><div class="srow__b"><h3>Reminders live in your calendar</h3>
-      <p>Your phone's calendar rings even when the phone is locked. Add your meds, then tap Add to calendar on Today. Pillbell keeps the log and the limits.</p></div>${cal ? stampTag('DONE') : ''}</div>
+    ${r.html}
     <div class="srow"><span class="srow__n" aria-hidden="true">2</span><div class="srow__b"><h3>Put Pillbell on your home screen</h3>${ins.body}</div>${home ? stampTag('DONE') : ins.btn}</div>
   </section>`;
 }
@@ -1645,6 +1658,7 @@ const pageWelcome = page('welcome', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await setupAction(act, t, f => draw(false, f))) return;
+      if (act === 'wpush') { ctx.toast(await ctx.push.enable()); return; }
       if (act === 'first' || act === 'skip') { core.setSetting('onboarded', true); ctx.go(act === 'first' ? '#/add' : '#/today'); }
     });
   }

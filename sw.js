@@ -2,7 +2,7 @@
 import * as core from './js/core.js';
 import * as idb from './js/idb.js';
 
-const V = 'pillbell-v5-0';
+const V = 'pillbell-v5-1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js', 'js/idb.js', 'js/push.js',
