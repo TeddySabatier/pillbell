@@ -46,7 +46,8 @@ export function status() {
 }
 
 async function api(path, body) {
-  const r = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  // keepalive: the request finishes even if the page is closed meanwhile (swiped away right after a change)
+  const r = await fetch(API + path, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
@@ -56,7 +57,7 @@ const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.t
 // A subscription made with the server's current key; a new key (keys regenerated) means subscribing again.
 async function subscription(fresh) {
   const reg = await navigator.serviceWorker.ready;
-  const { publicKey } = await (await fetch(API + '/health')).json();
+  const { publicKey } = await (await fetch(API + '/health', { keepalive: true })).json();
   let sub = await reg.pushManager.getSubscription();
   if (sub) {
     // A browser that doesn't report the key it subscribed with gets the benefit of the doubt.
@@ -74,7 +75,7 @@ async function send(sub) {
   const id = P.id || newId();
   await api('/subscribe', { id, subscription: sub.toJSON(), tz: tz(), slots: slots() });
   await idb.set('push', { id, api: API });   // the service worker needs these to snooze
-  write({ on: true, id, sig: sigOf(), at: Date.now(), err: '' });
+  write({ on: true, id, sig: sigOf(), at: Date.now(), err: '', sub: sub.toJSON() });   // sub: for flush()
 }
 
 // Called from the switch (a tap). Resolves to a short message for a toast.
@@ -117,17 +118,32 @@ export async function test() {
 // Keep the server's copy of the slots current: after a change, at start, and at least once a day
 // (so a server that lost its data, or a browser that renewed the subscription, is fixed without a tap).
 let syncT = null;
+// Debounced: several quick edits make one request. When the page is hidden (Home, app switcher,
+// swiped away) a pending sync runs at once, or a change made just before closing would never arrive.
+async function doSync() {
+  syncT = null;
+  if (!P.on || !supported() || Notification.permission !== 'granted' || !navigator.onLine) return;
+  if (P.sig === sigOf() && Date.now() - (P.at || 0) < 864e5) return;
+  try {
+    const sub = await subscription(false);
+    if (!sub) { write({ err: 'Notifications stopped on this phone. Turn them off and on again.' }); return; }
+    await send(sub);
+  } catch (e) { /* offline or server down: try again on the next change or start */ }
+}
+// The page is being hidden or closed: send a pending change now, with no await before the request
+// (a page being closed doesn't live long enough for one) and keepalive so it outlives the page.
+function flush() {
+  if (!syncT) return;
+  clearTimeout(syncT); syncT = null;
+  if (!P.on || !P.sub || !P.id || P.sig === sigOf()) return;
+  const sig = sigOf();
+  fetch(API + '/subscribe', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: P.id, subscription: P.sub, tz: tz(), slots: slots() }) })
+    .then(r => { if (r.ok) write({ sig, at: Date.now() }); }).catch(() => {});
+}
 export function sync(now) {
   clearTimeout(syncT);
-  syncT = setTimeout(async () => {
-    if (!P.on || !supported() || Notification.permission !== 'granted' || !navigator.onLine) return;
-    if (P.sig === sigOf() && Date.now() - (P.at || 0) < 864e5) return;
-    try {
-      const sub = await subscription(false);
-      if (!sub) { write({ err: 'Notifications stopped on this phone. Turn them off and on again.' }); return; }
-      await send(sub);
-    } catch (e) { /* offline or server down: try again on the next change or start */ }
-  }, now ? 0 : 1500);
+  syncT = setTimeout(doSync, now ? 0 : 1500);
 }
 
 // Doses logged from a notification wait in the IndexedDB inbox until the page applies them.
@@ -145,7 +161,11 @@ export function start() {
   drain();
   core.onChange(() => sync());
   navigator.serviceWorker?.addEventListener('message', e => { if (e.data === 'pillbell-sync') drain(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { drain(); sync(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flush();
+    else { drain(); sync(); }
+  });
+  addEventListener('pagehide', flush);
   addEventListener('online', () => sync());
   sync(true);
 }
