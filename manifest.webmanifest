@@ -1,7 +1,7 @@
 {
   "name": "Pillbell",
   "short_name": "Pillbell",
-  "description": "A playful medication planner and log that puts your reminders in your phone's calendar. Your data stays on your device.",
+  "description": "A playful medication planner and log that notifies you at each dose. Your data stays on your device.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

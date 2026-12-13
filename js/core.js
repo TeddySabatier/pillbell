@@ -1,17 +1,29 @@
 // Pillbell core: everything that is not drawing. Storage, schedule, limits, calendar file, backups.
 // All data lives in this browser's localStorage, with a copy in IndexedDB for the service worker
 // (sw.js imports this same file to work out which doses are due when a push wakes it).
-// With notifications on, only the dose times go to the push server (js/push.js).
+// With notifications on, only the dose times go to the push server (pushSlots, sent by js/push.js).
+// Texts come in English and French through L() from js/i18n.js.
 import * as idb from './idb.js';
+import { L, lang } from './i18n.js';
+export { L, lang, locale, LANGS } from './i18n.js';
 
 const KEY = 'pillbell.v2';
 const OLD_KEY = 'pillbell.v1';
 const LS = typeof localStorage !== 'undefined' ? localStorage : null;   // null inside the service worker
 export const WINDOW = 2 * 3600e3;   // a dose counts as due for 2 h after its time, then as missed
 export const COLORS = ['#FF9A52', '#FFD84A', '#7CCBFF', '#B79CFF', '#FF8FC7', '#7FE0A8', '#FF6B6B', '#FFFFFF'];
-export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const DAYS = L(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam']);
 export const FORMS = ['Tablet', 'Capsule', 'Liquid', 'Drops'];
-export const UNITS = ['mg', 'mcg', 'g', 'ml', 'IU', 'tablet', 'capsule', 'drop', 'puff'];
+export const UNITS = ['mg', 'mcg', 'g', 'ml', 'IU', 'tablet', 'capsule', 'drop', 'puff'];   // stored values; show them with unitLabel
+// What forms and units are called on screen (the stored values above stay English).
+export const formLabel = f => L(f, { Tablet: 'Comprimé', Capsule: 'Gélule', Liquid: 'Liquide', Drops: 'Gouttes' }[f] || f);
+export const unitLabel = (u, n = 1) => {
+  if (lang === 'fr') {
+    const w = { mcg: 'µg', IU: 'UI', tablet: 'comprimé', capsule: 'gélule', drop: 'goutte', puff: 'bouffée' }[u] || u;
+    return ['tablet', 'capsule', 'drop', 'puff'].includes(u) && n >= 2 ? w + 's' : w;
+  }
+  return ['tablet', 'capsule', 'drop', 'puff'].includes(u) && n !== 1 ? u + 's' : u;
+};
 export const GAPS = [0, 120, 180, 240, 360, 480, 720, 1440];   // minimum minutes between doses
 export const APART_GAPS = [30, 60, 90, 120, 180, 240, 360];   // minutes to keep two medications apart
 
@@ -25,7 +37,7 @@ const toMin = t => { const [h, m] = String(t).split(':').map(Number); return (h 
 const fromMin = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 
 // ---------- state ----------
-const fresh = () => ({ meds: [], log: {}, extra: [], settings: { theme: 'gumball', cal: '' } });
+const fresh = () => ({ meds: [], log: {}, extra: [], settings: { theme: 'gumball', cal: '', lang: 'auto' } });
 
 export function normalizeMed(m) {
   const days = Array.isArray(m.days) ? m.days.map(Number).filter(d => d >= 0 && d < 7) : [0, 1, 2, 3, 4, 5, 6];
@@ -68,7 +80,7 @@ function parse(s) {
     if (s && Array.isArray(s.meds)) {
       const f = fresh();
       const st = s.settings || {};   // older versions also kept alarm sound, snooze and ring state: dropped
-      return { ...f, meds: s.meds.map(normalizeMed), log: migrateLog(s.log || {}), extra: cleanExtra(s.extra), settings: { theme: String(st.theme || f.settings.theme), cal: typeof st.cal === 'string' ? st.cal : '', ...(st.onboarded ? { onboarded: true } : {}) } };
+      return { ...f, meds: s.meds.map(normalizeMed), log: migrateLog(s.log || {}), extra: cleanExtra(s.extra), settings: { theme: String(st.theme || f.settings.theme), cal: typeof st.cal === 'string' ? st.cal : '', lang: ['en', 'fr'].includes(st.lang) ? st.lang : 'auto', ...(st.onboarded ? { onboarded: true } : {}) } };
     }
   } catch (e) { /* start fresh */ }
   return fresh();
@@ -81,8 +93,8 @@ const migrateLog = log => log;
 export let S = load();
 const listeners = new Set();
 export const onChange = fn => listeners.add(fn);
-// The service worker's copy: meds, log and extras (settings stay with the page).
-export const mirror = () => idb.set('state', { meds: S.meds, log: S.log, extra: S.extra }).catch(() => {});
+// The service worker's copy: meds, log, extras, and the language its notifications should speak.
+export const mirror = () => idb.set('state', { meds: S.meds, log: S.log, extra: S.extra, lang: S.settings.lang }).catch(() => {});
 export function save() {
   LS?.setItem(KEY, JSON.stringify(S));
   mirror();
@@ -152,21 +164,21 @@ export function nextDose(now = new Date()) {
 export const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 export function until(ms) {
   const m = Math.round(Math.abs(ms) / 60000);
-  if (m < 1) return 'now';
+  if (m < 1) return L('now', 'maintenant');
   const h = Math.floor(m / 60), r = m % 60;
   return h ? `${h} h${r ? ` ${r} min` : ''}` : `${r} min`;
 }
 export function daysText(days) {
-  if (days.length === 7) return 'Every day';
-  if (days.join() === '1,2,3,4,5') return 'Weekdays';
-  if (days.join() === '0,6') return 'Weekends';
+  if (days.length === 7) return L('Every day', 'Tous les jours');
+  if (days.join() === '1,2,3,4,5') return L('Weekdays', 'En semaine');
+  if (days.join() === '0,6') return L('Weekends', 'Le week-end');
   return [1, 2, 3, 4, 5, 6, 0].filter(d => days.includes(d)).map(d => DAYS[d]).join(', ');
 }
 export function scheduleText(m) {
-  if (m.mode === 'asneeded') return 'As needed';
+  if (m.mode === 'asneeded') return L('As needed', 'Au besoin');
   if (m.mode === 'every') {
-    const u = m.every.unit === 'h' ? (m.every.n === 1 ? 'hour' : `${m.every.n} hours`) : `${m.every.n} min`;
-    return `Every ${u}, ${m.from} to ${m.until}`;
+    const u = m.every.unit === 'h' ? (m.every.n === 1 ? L('hour', 'heure') : L(`${m.every.n} hours`, `${m.every.n} heures`)) : `${m.every.n} min`;
+    return L(`Every ${u}, ${m.from} to ${m.until}`, `${m.every.n === 1 && m.every.unit === 'h' ? 'Toutes les heures' : `Toutes les ${u}`}, de ${m.from} à ${m.until}`);
   }
   return m.times.join(', ');
 }
@@ -208,17 +220,17 @@ export function streak(now = new Date()) {
 
 // ---------- amounts and limits ----------
 // function declarations: normalizeMed uses amountText while the saved data loads
-function num(n) { return String(Math.round(n * 1000) / 1000); }
-function plural(n, u) { return ['tablet', 'capsule', 'drop', 'puff'].includes(u) && n !== 1 ? u + 's' : u; }
-export function amountText(n, u) { return `${num(n)} ${plural(n, u)}`; }
+function num(n) { const s = String(Math.round(n * 1000) / 1000); return lang === 'fr' ? s.replace('.', ',') : s; }
+export function amountText(n, u) { return `${num(n)} ${unitLabel(u, n)}`; }
+// Always show a dose through doseText: m.dose is stored text, in the language it was saved in.
 export const doseText = m => (m.amount ? amountText(m.amount, m.unit) : m.dose);
 export const hasLimits = m => !!(m.maxDay || m.minGap || (m.id && apartRules(m.id).length));
 export const gapText = min => (min % 60 ? `${min} min` : `${min / 60} h`);
 export function limitText(m) {
   const p = [];
-  if (m.maxDay) p.push(`Max ${amountText(m.maxDay, m.unit)} a day`);
-  if (m.minGap) p.push(`${gapText(m.minGap)} apart`);
-  if (m.id) for (const r of apartRules(m.id)) p.push(`${gapText(r.gap)} from ${r.name}`);
+  if (m.maxDay) p.push(L(`Max ${amountText(m.maxDay, m.unit)} a day`, `Max ${amountText(m.maxDay, m.unit)} par jour`));
+  if (m.minGap) p.push(L(`${gapText(m.minGap)} apart`, `${gapText(m.minGap)} d’écart`));
+  if (m.id) for (const r of apartRules(m.id)) p.push(L(`${gapText(r.gap)} from ${r.name}`, `${gapText(r.gap)} d’écart avec ${r.name}`));
   return p.join(', ');
 }
 
@@ -393,7 +405,7 @@ export function setSetting(k, v) { S.settings[k] = v; save(); }
 export function wipe() { const theme = S.settings.theme; S = fresh(); S.settings.theme = theme; save(); }   // keeps the chosen look
 
 // ---------- calendar ----------
-// Reminders live in the phone's own calendar (it rings even when the phone is locked).
+// The alternative to notifications: reminders in the phone's own calendar (it rings even when the phone is locked).
 // calSig is a fingerprint of everything the calendar file contains, so the app can tell when
 // the imported calendar no longer matches the medications.
 export function calSig() {
@@ -432,19 +444,19 @@ export function exportIcs() {
   const BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'], d0 = ymd(new Date()).replace(/-/g, '');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const clean = s => String(s).replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pillbell//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-    'NAME:Pillbell', 'X-WR-CALNAME:Pillbell', 'X-WR-CALDESC:Medication reminders from Pillbell', 'COLOR:tomato', 'X-APPLE-CALENDAR-COLOR:#E63B2E'];
+  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pillbell//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'NAME:Pillbell', 'X-WR-CALNAME:Pillbell', `X-WR-CALDESC:${L('Medication reminders from Pillbell', 'Rappels de médicaments Pillbell')}`, 'COLOR:tomato', 'X-APPLE-CALENDAR-COLOR:#E63B2E'];
   for (const m of meds) for (const t of timesOf(m)) {
     let rule = m.days.length === 7 ? 'FREQ=DAILY' : `FREQ=WEEKLY;BYDAY=${m.days.map(d => BY[d]).join(',')}`;
     if (m.end) rule += `;UNTIL=${m.end.replace(/-/g, '')}T235959`;
-    L.push('BEGIN:VEVENT', `UID:${m.id}-${t.replace(':', '')}@pillbell`, `DTSTAMP:${stamp}`,
+    out.push('BEGIN:VEVENT', `UID:${m.id}-${t.replace(':', '')}@pillbell`, `DTSTAMP:${stamp}`,
       `DTSTART:${d0}T${t.replace(':', '')}00`, 'DURATION:PT10M', `RRULE:${rule}`,
-      `SUMMARY:${clean(`Pillbell · ${m.name}${m.dose ? ` (${m.dose})` : ''}`)}`, 'CATEGORIES:Pillbell', 'TRANSP:TRANSPARENT',
+      `SUMMARY:${clean(`Pillbell · ${m.name}${doseText(m) ? ` (${doseText(m)})` : ''}`)}`, 'CATEGORIES:Pillbell', 'TRANSP:TRANSPARENT',
       ...(m.note ? [`DESCRIPTION:${clean(m.note)}`] : []),
-      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${clean(`Take ${m.name}`)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${clean(L(`Take ${m.name}`, `Prendre ${m.name}`))}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
   }
-  L.push('END:VCALENDAR');
-  download('pillbell-schedule.ics', L.join('\r\n'), 'text/calendar');
+  out.push('END:VCALENDAR');
+  download('pillbell-schedule.ics', out.join('\r\n'), 'text/calendar');
   S.settings.cal = calSig(); save();
   return true;
 }
@@ -458,6 +470,6 @@ export async function importBackup(file) {
   if (s.log && typeof s.log === 'object') {
     for (const [k, v] of Object.entries(s.log)) if (/^\d{4}-\d\d-\d\d\|[\w-]+\|\d\d:\d\d$/.test(k) && v && ['taken', 'skipped'].includes(v.s)) log[k] = { s: v.s, t: Number(v.t) || 0 };
   }
-  S = { ...fresh(), meds: s.meds.map(normalizeMed), log, extra: cleanExtra(s.extra), settings: { ...fresh().settings, theme: String(s.settings?.theme || S.settings.theme || 'gumball'), onboarded: true } };
+  S = { ...fresh(), meds: s.meds.map(normalizeMed), log, extra: cleanExtra(s.extra), settings: { ...fresh().settings, theme: String(s.settings?.theme || S.settings.theme || 'gumball'), lang: S.settings.lang, onboarded: true } };
   save();
 }

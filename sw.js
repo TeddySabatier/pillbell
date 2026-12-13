@@ -1,11 +1,14 @@
 // Module service worker (registered with type: 'module'), so it can use the app's own logic.
+// It caches the app so it works offline, and turns the server's empty pushes into dose notifications
+// built from the copy of the data in IndexedDB (in the app's language), with Gulped it / Snooze 10 min.
 import * as core from './js/core.js';
 import * as idb from './js/idb.js';
+import { L, setLang } from './js/i18n.js';
 
-const V = 'pillbell-v5-3';
+const V = 'pillbell-v6-0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
-  'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js', 'js/idb.js', 'js/push.js',
+  'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js', 'js/idb.js', 'js/push.js', 'js/i18n.js',
   ...['gumball', 'lidbox', 'strike', 'popsheet', 'sunarc', 'dailydose'].flatMap(t => [`themes/${t}/theme.css`, `themes/${t}/views.js`]),
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/badge-96.png'
 ];
@@ -52,6 +55,7 @@ async function loadState() {
   const copy = await idb.get('state');
   if (!copy) return false;
   core.adopt(copy);
+  setLang(copy.lang);   // speak the language chosen in the app
   for (const e of (await idb.get('inbox')) || []) if (!core.S.log[e.key]) core.S.log[e.key] = { s: e.s, t: e.t };
   return true;
 }
@@ -72,19 +76,19 @@ const icon = 'icons/icon-192.png', badge = 'icons/badge-96.png';
 function showDose(d) {
   const m = d.med, dose = core.doseText(m);
   return self.registration.showNotification(m.name, {
-    body: [dose, `due ${d.time}`].filter(Boolean).join(' · ') + (m.note ? `\n${m.note}` : ''),
+    body: [dose, L(`due ${d.time}`, `prévu à ${d.time}`)].filter(Boolean).join(' · ') + (m.note ? `\n${m.note}` : ''),
     tag: d.key,              // one notification per dose: a second push replaces it instead of stacking
     renotify: true,          // ...and still makes a sound
     requireInteraction: true,
     icon, badge, data: { key: d.key },
-    actions: [{ action: 'take', title: 'Gulped it' }, { action: 'snooze', title: 'Snooze 10 min' }]
+    actions: [{ action: 'take', title: L('Gulped it', 'Avalé') }, { action: 'snooze', title: L('Snooze 10 min', 'Dans 10 min') }]
   });
 }
 
 self.addEventListener('push', e => e.waitUntil((async () => {
   const now = new Date();
   if (!(await loadState())) {
-    return self.registration.showNotification('Pillbell', { body: 'Time to check your medications.', tag: 'pillbell', icon, badge });
+    return self.registration.showNotification('Pillbell', { body: L('Time to check your medications.', 'C’est l’heure de vérifier tes médicaments.'), tag: 'pillbell', icon, badge });
   }
   const due = await dueNow(now);
   // Tidy up: notifications for doses no longer due (taken in the app, window over).
@@ -95,9 +99,9 @@ self.addEventListener('push', e => e.waitUntil((async () => {
   // otherwise): the test message, or a silent one that is closed at once.
   if (((await idb.get('test')) || 0) > +now) {
     await idb.del('test');
-    return self.registration.showNotification('Pillbell notifications work', { body: 'Your doses will show up like this, even when the phone is locked.', tag: 'pillbell-test', renotify: true, icon, badge });
+    return self.registration.showNotification(L('Pillbell notifications work', 'Les notifications Pillbell marchent'), { body: L('Your doses will show up like this, even when the phone is locked.', 'Tes prises s’afficheront comme ça, même téléphone verrouillé.'), tag: 'pillbell-test', renotify: true, icon, badge });
   }
-  await self.registration.showNotification('Pillbell', { body: 'Nothing due right now.', tag: 'pillbell-quiet', silent: true, icon, badge });
+  await self.registration.showNotification('Pillbell', { body: L('Nothing due right now.', 'Rien à prendre pour l’instant.'), tag: 'pillbell-quiet', silent: true, icon, badge });
   for (const n of await self.registration.getNotifications({ tag: 'pillbell-quiet' })) n.close();
 })()));
 

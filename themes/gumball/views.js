@@ -1,14 +1,25 @@
 // Gumball Rx: the first Pillbell theme. Every page draws into the element main.js hands over.
 // Source of truth for look, copy and motion: the designer's DESIGN-SPEC.md and artboards G01-G06.
 
+import { L as pickLang, locale, LANGS } from '../../js/i18n.js';
+
+// L('English', 'Français'). French text gets no-break spaces where a line must not split:
+// before : ; ! ? », after «, and between a number and what it counts ("6 h", "500 mg").
+const nbsp = s => s.replace(/ ([:;!?»])/g, '\u00A0$1').replace(/« /g, '«\u00A0').replace(/(\d) (?=[^\s\d<])/g, '$1\u00A0');
+const L = (en, fr) => { const v = pickLang(en, fr); return typeof v === 'string' && v === fr ? nbsp(v) : v; };
+
 let core, ctx;
 const bind = c => { ctx = c; core = c.core; };
 const E = s => core.esc(s);
 const rm = () => ctx.reduceMotion();
 const MAIN = new Set(['today', 'meds', 'stats', 'settings', 'themes']);
 const OPEN = new Set(['due', 'upcoming', 'missed']);
-const COLOUR_NAMES = { '#FF9A52': 'Tangerine', '#FFD84A': 'Lemon', '#7CCBFF': 'Sky', '#B79CFF': 'Lilac', '#FF8FC7': 'Bubblegum', '#7FE0A8': 'Mint', '#FF6B6B': 'Cherry', '#FFFFFF': 'Vanilla' };
-const DAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const COLOUR_NAMES = L({ '#FF9A52': 'Tangerine', '#FFD84A': 'Lemon', '#7CCBFF': 'Sky', '#B79CFF': 'Lilac', '#FF8FC7': 'Bubblegum', '#7FE0A8': 'Mint', '#FF6B6B': 'Cherry', '#FFFFFF': 'Vanilla' },
+  { '#FF9A52': 'Mandarine', '#FFD84A': 'Citron', '#7CCBFF': 'Ciel', '#B79CFF': 'Lilas', '#FF8FC7': 'Barbe à papa', '#7FE0A8': 'Menthe', '#FF6B6B': 'Cerise', '#FFFFFF': 'Vanille' });
+// Day names in the app's language (Sunday first), from Intl: 4 Jan 1970 was a Sunday.
+const DAY_FULL = [0, 1, 2, 3, 4, 5, 6].map(i => new Intl.DateTimeFormat(locale(), { weekday: 'long' }).format(new Date(1970, 0, 4 + i)));
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const FR = pickLang(false, true);
 
 // Small UI memory that is not app data (confetti shown today, home screen step done). Never leaves the phone.
 const LS = 'pillbell.gumball.ui';
@@ -17,16 +28,17 @@ const saveUi = () => { try { localStorage.setItem(LS, JSON.stringify(ui)); } cat
 
 // ---------- helpers ----------
 function replay(el, cls) { if (!el || rm()) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
-const fmtDate = (s, o = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(s + 'T00:00').toLocaleDateString('en-GB', o);
-const plural = (n, w, p = w + 's') => `${n} ${n === 1 ? w : p}`;
+const fmtDate = (s, o = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(s + 'T00:00').toLocaleDateString(locale(), o);
+// French plural rule: singular for 0 and 1.
+const plural = (n, w, p = w + 's') => `${n} ${n === 1 || (FR && n === 0) ? w : p}`;
 // Run after the browser has painted the current frame (falls back to a timer when frames are throttled).
 function nextFrame(fn) { let done = false; const go = () => { if (!done) { done = true; fn(); } }; requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 120); }
 const sel = k => `[data-key="${CSS.escape(k)}"]`;
 function dayWord(date, now = new Date()) {
   const a = core.ymd(date), t = core.ymd(now), tm = core.ymd(core.addDays(now, 1));
-  if (a === t) return 'today';
-  if (a === tm) return 'tomorrow';
-  return date.toLocaleDateString('en-GB', { weekday: 'long' });
+  if (a === t) return L('today', 'aujourd’hui');
+  if (a === tm) return L('tomorrow', 'demain');
+  return date.toLocaleDateString(locale(), { weekday: 'long' });
 }
 let live = null;
 function say(msg) {
@@ -37,11 +49,12 @@ function say(msg) {
 // ---------- dose amounts, limits, the "Whoa there." sheet ----------
 const COUNTABLE = ['tablet', 'capsule', 'drop', 'puff'];
 const num = n => String(Math.round(n * 1000) / 1000);
-const unitWord = u => COUNTABLE.includes(u) ? u + 's' : u;
-const UNIT_LONG = { mg: 'milligrams', mcg: 'micrograms', g: 'grams', ml: 'millilitres', IU: 'international units' };
+const unitWord = u => FR ? core.unitLabel(u, 2) : COUNTABLE.includes(u) ? u + 's' : u;
+const UNIT_LONG = L({ mg: 'milligrams', mcg: 'micrograms', g: 'grams', ml: 'millilitres', IU: 'international units' },
+  { mg: 'milligrammes', mcg: 'microgrammes', g: 'grammes', ml: 'millilitres', IU: 'unités internationales' });
 const unitLong = u => UNIT_LONG[u] || unitWord(u);
 const amt = (n, u) => core.amountText(n, u);
-const limText = m => core.limitText(m).replace(' a day', '/day');
+const limText = m => core.limitText(m).replace(L(' a day', ' par jour'), L('/day', '/jour'));
 function durText(min) {
   min = Math.max(0, Math.round(min));
   if (min < 60) return `${min} min`;
@@ -51,27 +64,31 @@ function durText(min) {
 // "14:10", "14:10 tomorrow" (for a time after now); "yesterday at 22:10" style handled by callers
 function clockAt(t, now = Date.now()) {
   const d = new Date(t), day = core.ymd(d), today = core.ymd(new Date(now));
-  return core.hm(d) + (day > today ? ' tomorrow' : '');
+  return core.hm(d) + (day > today ? L(' tomorrow', ' demain') : '');
 }
 const isToday = t => core.ymd(new Date(t)) === core.ymd(new Date());
 const hasMax = c => c.problems.some(p => p.type === 'max');
-const nothingText = c => `Nothing logged. ${hasMax(c) ? 'Room again at' : 'Next one OK from'} ${clockAt(c.nextOk)}.`;
+const nothingText = c => L(`Nothing logged. ${hasMax(c) ? 'Room again at' : 'Next one OK from'} ${clockAt(c.nextOk)}.`,
+  `Rien d’enregistré. ${hasMax(c) ? 'De la place à nouveau à' : 'La prochaine possible dès'} ${clockAt(c.nextOk)}.`);
 // Max per day, min gap, or a keep-apart rule with another medication (either side): checkTake has something to say.
 const limited = m => core.hasLimits(m) || core.apartRules(m.id).length > 0;
-const atText = t => `${isToday(t) ? 'at' : 'yesterday at'} <b>${core.hm(new Date(t))}</b>`;
+const atText = t => `${isToday(t) ? L('at', 'à') : L('yesterday at', 'hier à')} <b>${core.hm(new Date(t))}</b>`;
 
 function whoaFacts(c) {
   return c.problems.map(p => p.type === 'max'
-    ? `<li><span class="whoa__k">MAX</span><span>That would make <b>${E(amt(p.after, c.unit))}</b> in 24 h. Your max is <b>${E(amt(p.max, c.unit))}</b>.</span></li>`
+    ? `<li><span class="whoa__k">MAX</span><span>${L(`That would make <b>${E(amt(p.after, c.unit))}</b> in 24 h. Your max is <b>${E(amt(p.max, c.unit))}</b>.`,
+        `Ça ferait <b>${E(amt(p.after, c.unit))}</b> en 24 h. Ton max, c’est <b>${E(amt(p.max, c.unit))}</b>.`)}</span></li>`
     : p.type === 'gap'
-    ? `<li><span class="whoa__k">GAP</span><span>Last one was ${atText(p.last)}. Your gap is <b>${core.gapText(p.gap)}</b>, so next from <b>${clockAt(p.next)}</b>.</span></li>`
+    ? `<li><span class="whoa__k">${L('GAP', 'ÉCART')}</span><span>${L(`Last one was ${atText(p.last)}. Your gap is <b>${core.gapText(p.gap)}</b>, so next from <b>${clockAt(p.next)}</b>.`,
+        `La dernière, c’était ${atText(p.last)}. Ton écart est de <b>${core.gapText(p.gap)}</b>, donc la prochaine dès <b>${clockAt(p.next)}</b>.`)}</span></li>`
     : p.type === 'apart'
-    ? `<li><span class="whoa__k">APART</span><span>You logged <b>${E(p.other)}</b> ${atText(p.last)}. Keep them <b>${core.gapText(p.gap)}</b> apart, so next from <b>${clockAt(p.next)}</b>.</span></li>`
+    ? `<li><span class="whoa__k">${L('APART', 'ESPACER')}</span><span>${L(`You logged <b>${E(p.other)}</b> ${atText(p.last)}. Keep them <b>${core.gapText(p.gap)}</b> apart, so next from <b>${clockAt(p.next)}</b>.`,
+        `Tu as pris <b>${E(p.other)}</b> ${atText(p.last)}. Garde <b>${core.gapText(p.gap)}</b> entre les deux, donc la prochaine dès <b>${clockAt(p.next)}</b>.`)}</span></li>`
     : '').join('');
 }
 const WHOA = { open: null };
 // items: [{med, c}] (c = core.checkTake result). Resolves 'primary' | 'secondary' | 'dismiss'.
-function whoa({ items, inertEl, opener, primary = 'Not now', secondary = 'Log it anyway' }) {
+function whoa({ items, inertEl, opener, primary = L('Not now', 'Pas maintenant'), secondary = L('Log it anyway', 'L’enregistrer quand même') }) {
   WHOA.open?.cancel();
   return new Promise(done => {
     const html = `<div class="whoa" role="alertdialog" aria-modal="true" aria-labelledby="whoa-t" aria-describedby="whoa-facts">
@@ -86,13 +103,13 @@ function whoa({ items, inertEl, opener, primary = 'Not now', secondary = 'Log it
             <rect x="29" y="70" width="18" height="13" rx="3" fill="#F2B84B" stroke="#1D2340" stroke-width="2.5"/>
             <path d="M32 70v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#1D2340" stroke-width="2.5"/>
           </svg>
-          <div><p class="whoa__eb">Over your limit</p><h2 class="whoa__t" id="whoa-t">Whoa there.</h2>
-            <p class="whoa__sub">The machine is holding ${items.length > 1 ? 'these' : 'this one'}.</p></div>
+          <div><p class="whoa__eb">${L('Over your limit', 'Au-dessus de ta limite')}</p><h2 class="whoa__t" id="whoa-t">${L('Whoa there.', 'Holà, doucement.')}</h2>
+            <p class="whoa__sub">${items.length > 1 ? L('The machine is holding these.', 'La machine les garde au chaud.') : L('The machine is holding this one.', 'La machine garde celle-ci au chaud.')}</p></div>
         </div>
         <div class="whoa__body">
           <div id="whoa-facts">${items.map(({ med, c }) => `<div class="whoa__grp"><p class="whoa__med"><span class="gumball gumball--dot" style="--c:${E(med.color)}" aria-hidden="true"></span>${E([med.name, core.doseText(med)].filter(Boolean).join(' '))}</p>
             <ul class="whoa__facts">${whoaFacts(c)}</ul></div>`).join('')}</div>
-          <p class="whoa__fine">These are the limits you set from the leaflet or your doctor. If your doctor told you otherwise, you can still log it.</p>
+          <p class="whoa__fine">${L('These are the limits you set from the leaflet or your doctor. If your doctor told you otherwise, you can still log it.', 'Ce sont les limites que tu as notées d’après la notice ou ton médecin. Si ton médecin t’a dit autre chose, tu peux quand même l’enregistrer.')}</p>
           <div class="whoa__acts">
             <button type="button" class="btn btn--primary btn--block sq" data-act="primary" data-fid="whoano">${E(primary)}</button>
             <button type="button" class="btn btn--sm btn--ghost btn--block sq" data-act="secondary" data-fid="whoaok">${E(secondary)}</button>
@@ -174,6 +191,7 @@ const I = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   arrow: '<svg class="side__arrow" viewBox="0 0 40 22" fill="none" stroke="#1D2340" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M38 4C26 2 10 6 4 16"/><path d="M2 9l2 7 7-2"/></svg>',
   balls: '<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="11" cy="23" r="8" fill="#FF9A52" stroke="#1D2340" stroke-width="2.5"/><circle cx="25" cy="23" r="8" fill="#7CCBFF" stroke="#1D2340" stroke-width="2.5"/><circle cx="18" cy="11" r="8" fill="#FFD84A" stroke="#1D2340" stroke-width="2.5"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
   trashRed: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>'
 };
 
@@ -203,12 +221,12 @@ function restoreView(el) {
   [...el.querySelectorAll('[data-scroll]')].forEach((s, i) => { if (memo.scroll[i]) s.scrollTop = memo.scroll[i]; });
   if (memo.fid) el.querySelector(`[data-fid="${CSS.escape(memo.fid)}"]`)?.focus({ preventScroll: true });
 }
-const crashHtml = () => `<div class="app"><div class="pg"><h1 class="title">Oops.</h1><p class="sub">This page tripped over. Your data is safe.</p><p style="margin-top:16px"><a class="btn btn--yellow" href="#/today">Back to today</a></p></div></div>`;
+const crashHtml = () => `<div class="app"><div class="pg"><h1 class="title">${L('Oops.', 'Oups.')}</h1><p class="sub">${L('This page tripped over. Your data is safe.', 'Cette page s’est pris les pieds dans le tapis. Tes données ne craignent rien.')}</p><p style="margin-top:16px"><a class="btn btn--yellow" href="#/today">${L('Back to today', 'Retour à aujourd’hui')}</a></p></div></div>`;
 
-const NAV = [['today', 'Today', '#/today'], ['meds', 'My meds', '#/meds'], ['add', 'Add', '#/add'], ['stats', 'Stats', '#/stats'], ['settings', 'Settings', '#/settings']];
+const NAV = [['today', L('Today', 'Aujourd’hui'), '#/today'], ['meds', L('My meds', 'Mes médocs'), '#/meds'], ['add', L('Add', 'Ajouter'), '#/add'], ['stats', 'Stats', '#/stats'], ['settings', L('Settings', 'Réglages'), '#/settings']];
 function nav(active) {
-  return `<nav class="nv" aria-label="Main"><span class="nv__pill" aria-hidden="true"></span>${NAV.map(([id, label, href]) => id === 'add'
-    ? `<a class="ad" href="${href}" aria-label="Add a medication" data-tab="add"><span>${I.add}</span>Add</a>`
+  return `<nav class="nv" aria-label="${L('Main', 'Principale')}"><span class="nv__pill" aria-hidden="true"></span>${NAV.map(([id, label, href]) => id === 'add'
+    ? `<a class="ad" href="${href}" aria-label="${L('Add a medication', 'Ajouter un médicament')}" data-tab="add"><span>${I.add}</span>${label}</a>`
     : `<a href="${href}" data-tab="${id}"${id === active ? ' aria-current="page"' : ''}>${I[id]}${label}</a>`).join('')}</nav>`;
 }
 function placePill(root, active, animate = true) {
@@ -267,11 +285,11 @@ function prnModel(m, now) {
   const max = m.amount && m.maxDay ? m.maxDay : 0;
   let st = null;
   if (limited(m)) {
-    if (c.ok) st = { k: 'go', text: 'Good to go' };
-    else if (hasMax(c)) st = { k: 'max', text: `${c.used > max + 1e-9 ? 'Over your max' : 'Max reached'}. Room again at ${clockAt(c.nextOk, +now)}` };
+    if (c.ok) st = { k: 'go', text: L('Good to go', 'Feu vert') };
+    else if (hasMax(c)) st = { k: 'max', text: `${c.used > max + 1e-9 ? L('Over your max', 'Au-dessus de ton max') : L('Max reached', 'Max atteint')}. ${L('Room again at', 'De la place à nouveau à')} ${clockAt(c.nextOk, +now)}` };
     else {
       const ap = c.problems.find(p => p.type === 'apart' && p.next >= c.nextOk);   // the rule that sets the wait
-      st = { k: 'wait', text: `Next one OK from ${clockAt(c.nextOk, +now)}${ap ? `, ${core.gapText(ap.gap)} after ${ap.other}` : ''}` };
+      st = { k: 'wait', text: `${L('Next one OK from', 'La prochaine dès')} ${clockAt(c.nextOk, +now)}${ap ? `, ${core.gapText(ap.gap)} ${L('after', 'après')} ${ap.other}` : ''}` };
     }
   }
   return { m, c, list, max, used: c.used, st, sig: [m.id, m.amount, m.unit, m.maxDay, m.minGap, list.map(x => x.t).join(','), st?.text].join('|') };
@@ -282,31 +300,32 @@ const sigOf = M => M.doses.map(d => d.key + d.st + (d.hold ? 'h' : '')).join() +
 const T = { lastPos: new Map(), lastStates: new Map(), lastHaul: new Set(), turns: 0, shown: 0, busy: false, landed: null, restored: null, sig: '' };
 
 function whenText(d, now = new Date()) {
-  if (d.st === 'due') return 'Due now';
-  return `In ${core.until(d.due - now)}`;
+  if (d.st === 'due') return L('Due now', 'À prendre');
+  return `${L('In', 'Dans')} ${core.until(d.due - now)}`;
 }
 
 function sideHtml(M) {
   if (!core.S.meds.length) {
-    return `<p class="side__big">Nothing in here yet.</p><p class="side__txt">One medication, one colour, all its doses.</p>
-      <a class="btn btn--primary sq" href="#/add">Load your first gumball</a>`;
+    return `<p class="side__big">${L('Nothing in here yet.', 'Encore vide.')}</p><p class="side__txt">${L('One medication, one colour, all its doses.', 'Un médicament, une couleur, toutes ses prises.')}</p>
+      <a class="btn btn--primary sq" href="#/add">${L('Load your first gumball', 'Charge une boule')}</a>`;
   }
   if (M.target) {
     const d = M.target;
-    return `<p class="eyebrow eyebrow--red">NEXT GUMBALL</p><p class="side__time">${d.time}</p>
+    return `<p class="eyebrow eyebrow--red">${L('NEXT GUMBALL', 'PROCHAINE BOULE')}</p><p class="side__time">${d.time}</p>
       <p class="side__name">${E(d.med.name)}</p>${core.doseText(d.med) ? `<p class="side__dose">${E(core.doseText(d.med))}</p>` : ''}
-      <p class="side__when" data-countdown>${whenText(d, M.now)}</p>${I.arrow}<p class="side__hint">Twist the knob once it's down the hatch</p>`;
+      <p class="side__when" data-countdown>${whenText(d, M.now)}</p>${I.arrow}<p class="side__hint">${L("Twist the knob once it's down the hatch", 'Tourne la molette une fois que c’est avalé')}</p>`;
   }
   const nx = core.nextDose(M.now);
-  const next = nx ? (dayWord(nx.d.due, M.now) === 'tomorrow' ? `at ${nx.d.time}` : `${dayWord(nx.d.due, M.now)} at ${nx.d.time}`) : '';
+  const next = !nx ? '' : FR ? `${dayWord(nx.d.due, M.now)} à ${nx.d.time}` : (dayWord(nx.d.due, M.now) === 'tomorrow' ? `at ${nx.d.time}` : `${dayWord(nx.d.due, M.now)} at ${nx.d.time}`);
+  const restock = next ? L(` Restocks ${next}.`, ` Recharge ${next}.`) : '';
   let big, txt;
   const counted = M.doses.filter(d => d.st !== 'before').length;
-  if (M.N && counted && M.taken.length === counted) { big = 'Machine empty.'; txt = `Every gumball gulped.${next ? ` Restocks ${next}.` : ''}`; }
-  else if (M.N && !M.missed.length) { big = 'Machine empty.'; txt = `All done for today.${next ? ` Restocks ${next}.` : ''}`; }
-  else if (M.N) { big = "That's today."; txt = `${plural(M.missed.length, 'dose')} missed. Took one late? Tap it on the receipt.`; }
-  else if (M.prn.length) return `<p class="side__big">Nothing scheduled.</p><p class="side__txt">Your as-needed meds are On the side, below.</p>`;
-  else { big = 'Day off.'; txt = 'Nothing to take today.'; }
-  const nextLine = nx && !(M.N && !M.missed.length) ? `<p class="side__next">Next: ${E(nx.d.med.name)}, ${dayWord(nx.d.due, M.now)} at ${nx.d.time}</p>` : '';
+  if (M.N && counted && M.taken.length === counted) { big = L('Machine empty.', 'Machine vide.'); txt = L('Every gumball gulped.', 'Toutes les boules avalées.') + restock; }
+  else if (M.N && !M.missed.length) { big = L('Machine empty.', 'Machine vide.'); txt = L('All done for today.', 'Fini pour aujourd’hui.') + restock; }
+  else if (M.N) { big = L("That's today.", 'Bilan du jour.'); txt = L(`${plural(M.missed.length, 'dose')} missed. Took one late? Tap it on the receipt.`, `${plural(M.missed.length, 'prise manquée', 'prises manquées')}. Rattrapée en retard ? Touche-la sur le ticket.`); }
+  else if (M.prn.length) return `<p class="side__big">${L('Nothing scheduled.', 'Rien de prévu.')}</p><p class="side__txt">${L('Your as-needed meds are On the side, below.', 'Tes médicaments au besoin t’attendent En extra, juste en dessous.')}</p>`;
+  else { big = L('Day off.', 'Jour de repos.'); txt = L('Nothing to take today.', 'Rien à prendre aujourd’hui.'); }
+  const nextLine = nx && !(M.N && !M.missed.length) ? `<p class="side__next">${L('Next:', 'Prochaine :')} ${E(nx.d.med.name)}, ${dayWord(nx.d.due, M.now)} ${L('at', 'à')} ${nx.d.time}</p>` : '';
   return `<p class="side__big">${big}</p><p class="side__txt">${txt}</p>${nextLine}`;
 }
 
@@ -315,26 +334,28 @@ function rowHtml(d, M, i, intro) {
   const stamp = !intro && d.st === 'taken' && prev && prev !== 'taken';
   const isTarget = M.target && M.target.key === d.key;
   const tag = {
-    taken: `<span class="tag tag--gulped${stamp ? ' stamp' : ''}">GULPED</span>`,
-    skipped: '<span class="tag tag--later">SKIPPED</span>',
-    missed: '<span class="tag tag--missed">MISSED</span>',
-    before: '<span class="tag tag--later">BEFORE START</span>',
-    due: '<span class="tag tag--due">DUE</span>',
-    upcoming: isTarget ? '<span class="tag tag--due">NEXT</span>' : '<span class="tag tag--later">LATER</span>'
+    taken: `<span class="tag tag--gulped${stamp ? ' stamp' : ''}">${L('GULPED', 'AVALÉ')}</span>`,
+    skipped: `<span class="tag tag--later">${L('SKIPPED', 'SAUTÉ')}</span>`,
+    missed: `<span class="tag tag--missed">${L('MISSED', 'MANQUÉ')}</span>`,
+    before: `<span class="tag tag--later">${L('BEFORE START', 'AVANT AJOUT')}</span>`,
+    due: `<span class="tag tag--due">${L('DUE', 'À PRENDRE')}</span>`,
+    upcoming: isTarget ? `<span class="tag tag--due">${L('NEXT', 'SUIVANTE')}</span>` : `<span class="tag tag--later">${L('LATER', 'PLUS TARD')}</span>`
   }[d.st];
-  const word = { taken: 'taken', skipped: 'skipped', missed: 'missed', before: 'before you added it', due: 'due now', upcoming: 'later today' }[d.st];
-  const act = d.st === 'taken' || d.st === 'skipped' ? 'Tap to undo' : 'Tap to mark taken';
+  const word = L({ taken: 'taken', skipped: 'skipped', missed: 'missed', before: 'before you added it', due: 'due now', upcoming: 'later today' },
+    { taken: 'prise', skipped: 'sautée', missed: 'manquée', before: 'avant que tu l’ajoutes', due: 'à prendre', upcoming: 'plus tard aujourd’hui' })[d.st];
+  const act = d.st === 'taken' || d.st === 'skipped' ? L('Tap to undo', 'Touche pour annuler') : L('Tap to mark taken', 'Touche pour la marquer prise');
+  const overNow = L('over your limit right now', 'au-dessus de ta limite pour l’instant');
   const sub = [core.doseText(d.med), d.med.note].filter(Boolean).join(', ');
   const done = d.st === 'taken' || d.st === 'skipped';
-  const label = d.hold ? `${d.time} ${d.med.name}${sub ? ' ' + sub : ''}, ${word}, over your limit right now, tap for details` : `${d.time} ${d.med.name}${sub ? ' ' + sub : ''}, ${word}. ${act}`;
-  const subShown = d.hold ? [sub, 'over your limit right now'].filter(Boolean).join(' - ') : sub;
+  const label = d.hold ? `${d.time} ${d.med.name}${sub ? ' ' + sub : ''}, ${word}, ${overNow}, ${L('tap for details', 'touche pour les détails')}` : `${d.time} ${d.med.name}${sub ? ' ' + sub : ''}, ${word}. ${act}`;
+  const subShown = d.hold ? [sub, overNow].filter(Boolean).join(' - ') : sub;
   // The whole row is one big tap target (rrow__hit); Skip sits beside it, never inside it.
-  const skip = OPEN.has(d.st) ? `<button type="button" class="rrow__skip sq" data-act="skip" data-key="${E(d.key)}" data-fid="skip-${E(d.key)}" aria-label="${E(`Skip ${d.time} ${d.med.name}`)}">Skip</button>` : '';
+  const skip = OPEN.has(d.st) ? `<button type="button" class="rrow__skip sq" data-act="skip" data-key="${E(d.key)}" data-fid="skip-${E(d.key)}" aria-label="${E(`${L('Skip', 'Passer')} ${d.time} ${d.med.name}`)}">${L('Skip', 'Passer')}</button>` : '';
   return `<div class="rrow${intro ? ' print' : ''}${done ? ' is-done' : ''}"${intro ? ` style="animation-delay:${Math.min(i, 12) * 70}ms"` : ''}>
     <button type="button" class="rrow__hit" data-act="row" data-key="${E(d.key)}" data-fid="row-${E(d.key)}" aria-label="${E(label)}"></button>
     <span class="gumball gumball--dot" style="--c:${d.st === 'taken' ? E(d.med.color) : '#FFFFFF'}" aria-hidden="true"></span>
     <span class="rrow__time" aria-hidden="true">${d.time}</span>
-    <span class="rrow__txt" aria-hidden="true"><span class="rrow__name">${E(d.med.name)}</span>${subShown ? `<span class="rrow__dose">${E(subShown)}</span>` : ''}</span><span class="rrow__tag" aria-hidden="true">${d.hold ? '<span class="tag tag--hold">HOLD UP</span>' : tag}</span>${skip}</div>`;
+    <span class="rrow__txt" aria-hidden="true"><span class="rrow__name">${E(d.med.name)}</span>${subShown ? `<span class="rrow__dose">${E(subShown)}</span>` : ''}</span><span class="rrow__tag" aria-hidden="true">${d.hold ? `<span class="tag tag--hold">${L('HOLD UP', 'HOLÀ')}</span>` : tag}</span>${skip}</div>`;
 }
 
 // ---------- On the side (as-needed meds) ----------
@@ -345,47 +366,48 @@ function prnHtml(p, i, intro) {
   const ms = p.max ? meterState(p.used, p.max, m.amount) : null;
   let lbl, meter = '';
   if (ms) {
-    lbl = `<b${fr ? ' class="numpop"' : ''}>${num(p.used)}</b> of ${E(amt(p.max, m.unit))} in the last 24 h${ms.over ? '. Over your max.' : ms.near ? '. Nearly there.' : ''}`;
-    const vt = `${num(p.used)} of ${num(p.max)} ${unitLong(m.unit)} in the last 24 hours${ms.over ? ', over your max' : ''}`;
+    lbl = `<b${fr ? ' class="numpop"' : ''}>${num(p.used)}</b> ${L('of', 'sur')} ${E(amt(p.max, m.unit))} ${L('in the last 24 h', 'ces dernières 24 h')}${ms.over ? L('. Over your max.', '. Au-dessus de ton max.') : ms.near ? L('. Nearly there.', '. Presque au max.') : ''}`;
+    const vt = L(`${num(p.used)} of ${num(p.max)} ${unitLong(m.unit)} in the last 24 hours${ms.over ? ', over your max' : ''}`,
+      `${num(p.used)} sur ${num(p.max)} ${unitLong(m.unit)} ces dernières 24 heures${ms.over ? ', au-dessus de ton max' : ''}`);
     meter = `<div class="meter" role="meter" aria-labelledby="${mid}" aria-valuemin="0" aria-valuemax="${num(p.max)}" aria-valuenow="${num(Math.min(p.used, p.max))}"
       aria-valuetext="${E(vt)}" data-meter="${id}" style="--v:${ms.v}${ms.slots ? `;--slots:${ms.slots}` : ''}"><span class="meter__fill"></span><span class="meter__ticks" aria-hidden="true"></span></div>`;
-  } else lbl = `<b${fr ? ' class="numpop"' : ''}>${p.list.length}</b> in the last 24 h`;
+  } else lbl = `<b${fr ? ' class="numpop"' : ''}>${p.list.length}</b> ${L('in the last 24 h', 'ces dernières 24 h')}`;
   const st = p.st, go = !st || st.k === 'go';
   const open = p.list.length > 0 && !PN.closed.has(m.id), all = PN.all.has(m.id);
   const rows = (all ? p.list : p.list.slice(0, 3)).map((x, j) => {
-    const lab = (isToday(x.t) ? '' : 'Yest. ') + core.hm(new Date(x.t));
+    const lab = (isToday(x.t) ? '' : L('Yest. ', 'Hier ')) + core.hm(new Date(x.t));
     return `<li${fr && j === 0 ? ' class="print"' : ''}><span class="pn__t">${lab}</span><span class="pn__d">${x.a ? E(amt(x.a, m.unit)) : ''}</span>
-      <button type="button" class="ac sq" data-act="prnundo" data-id="${id}" data-t="${x.t}"${x.key ? ` data-key="${E(x.key)}"` : ''} data-fid="undo-${id}-${x.t}" aria-label="${E(`Undo ${m.name} at ${lab}`)}">Undo</button></li>`;
+      <button type="button" class="ac sq" data-act="prnundo" data-id="${id}" data-t="${x.t}"${x.key ? ` data-key="${E(x.key)}"` : ''} data-fid="undo-${id}-${x.t}" aria-label="${E(L(`Undo ${m.name} at ${lab}`, `Annuler ${m.name} de ${lab}`))}">${L('Undo', 'Annuler')}</button></li>`;
   }).join('');
-  const more = !all && p.list.length > 3 ? `<li class="pn__allrow"><button type="button" class="pn__all" data-act="prnall" data-id="${id}" data-fid="prnall-${id}">Show ${p.list.length - 3} earlier</button></li>` : '';
+  const more = !all && p.list.length > 3 ? `<li class="pn__allrow"><button type="button" class="pn__all" data-act="prnall" data-id="${id}" data-fid="prnall-${id}">${L(`Show ${p.list.length - 3} earlier`, `Voir ${plural(p.list.length - 3, 'plus ancienne', 'plus anciennes')}`)}</button></li>` : '';
   return `<article class="pn${ms?.cls ? ' ' + ms.cls : ''}" data-prn="${id}" aria-labelledby="${hid}">
     <div class="pn__top"><span class="gumball gumball--dot pn__ball" style="--c:${E(m.color)}" aria-hidden="true"></span>
       <h3 class="pn__name" id="${hid}">${E(m.name)}</h3>${core.doseText(m) ? `<span class="pn__amt">${E(core.doseText(m))}</span>` : ''}</div>
     <p class="pn__lbl" id="${mid}">${lbl}</p>${meter}
-    ${!limited(m) ? `<a class="pn__add" href="#/edit/${encodeURIComponent(m.id)}" data-fid="pnadd-${id}">No limits set. Add them from the leaflet.</a>` : ''}
+    ${!limited(m) ? `<a class="pn__add" href="#/edit/${encodeURIComponent(m.id)}" data-fid="pnadd-${id}">${L('No limits set. Add them from the leaflet.', 'Aucune limite. Ajoute-les d’après la notice.')}</a>` : ''}
     ${st ? `<p class="pn__st pn__st--${st.k}${fr ? ' stamp' : ''}" id="${sid}">${E(st.text)}</p>` : ''}
-    <button type="button" class="btn ${go ? 'btn--yellow' : 'btn--ghost'} btn--block sq pn__take" data-act="prn" data-id="${id}" data-fid="prn-${id}"${st ? ` aria-describedby="${sid}"` : ''}>I took one</button>
-    ${p.list.length ? `<button type="button" class="pn__more" aria-expanded="${open}" aria-controls="${lid}" data-act="prnlog" data-id="${id}" data-fid="prnlog-${id}">${p.list.length} in the last 24 h<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button type="button" class="btn ${go ? 'btn--yellow' : 'btn--ghost'} btn--block sq pn__take" data-act="prn" data-id="${id}" data-fid="prn-${id}"${st ? ` aria-describedby="${sid}"` : ''}>${L('I took one', 'J’en ai pris un')}</button>
+    ${p.list.length ? `<button type="button" class="pn__more" aria-expanded="${open}" aria-controls="${lid}" data-act="prnlog" data-id="${id}" data-fid="prnlog-${id}">${p.list.length} ${L('in the last 24 h', 'ces dernières 24 h')}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <ul class="pn__log" id="${lid}"${open ? '' : ' hidden'}>${rows}${more}</ul>` : ''}
   </article>`;
 }
 function onSideHtml(M, intro) {
   if (!M.prn.length) return '';
-  return `<section class="ons" aria-labelledby="ons-h"><div class="receipt__head eyebrow ons__head"><span id="ons-h">On the side</span><span>As needed</span></div>
+  return `<section class="ons" aria-labelledby="ons-h"><div class="receipt__head eyebrow ons__head"><span id="ons-h">${L('On the side', 'En extra')}</span><span>${L('As needed', 'Au besoin')}</span></div>
     ${M.prn.map((p, i) => prnHtml(p, i, intro)).join('')}</section>`;
 }
 
 // Reminders are events in the phone's own calendar. A slip at the top of the receipt while it isn't set up or is out of date.
-const CAL_DONE = 'Open the file and add it to a calendar named Pillbell. Steps in Settings.';
+const CAL_DONE = L('Open the file and add it to a calendar named Pillbell. Steps in Settings.', 'Ouvre le fichier et ajoute-le à un calendrier nommé Pillbell. Les étapes sont dans Réglages.');
 function calSlipHtml(M, intro) {
   if (M.cal !== 'none' && M.cal !== 'stale') return '';
   const stale = M.cal === 'stale';
   return `<section class="calslip${stale ? ' calslip--stale' : ''}${intro ? ' rise' : ''}" aria-labelledby="cal-t">
     <span class="ic" aria-hidden="true">${I.cal}</span>
     <div class="calslip__body">
-      <p class="calslip__t" id="cal-t">${stale ? '<b>Your meds changed.</b> Delete the Pillbell calendar and add the new file.' : '<b>Reminders live in your calendar.</b> It rings even when your phone is locked.'}</p>
-      <div class="calslip__acts"><button type="button" class="btn btn--sm btn--yellow sq" data-act="cal" data-fid="cal">${I.cal}${stale ? 'Get the new file' : 'Add to calendar'}</button>
-        <a class="calslip__how" href="#/settings" data-act="calhow" data-fid="calhow">How it works</a></div>
+      <p class="calslip__t" id="cal-t">${stale ? L('<b>Your meds changed.</b> Delete the Pillbell calendar and add the new file.', '<b>Tes médicaments ont changé.</b> Supprime le calendrier Pillbell et ajoute le nouveau fichier.') : L('<b>Reminders live in your calendar.</b> It rings even when your phone is locked.', '<b>Tes rappels vivent dans ton calendrier.</b> Il sonne même téléphone verrouillé.')}</p>
+      <div class="calslip__acts"><button type="button" class="btn btn--sm btn--yellow sq" data-act="cal" data-fid="cal">${I.cal}${stale ? L('Get the new file', 'Récupérer le nouveau fichier') : L('Add to calendar', 'Ajouter au calendrier')}</button>
+        <a class="calslip__how" href="#/settings" data-act="calhow" data-fid="calhow">${L('How it works', 'Comment ça marche')}</a></div>
     </div>
   </section>`;
 }
@@ -399,21 +421,22 @@ function todayHtml(M, intro) {
     return `<button class="${cls}" data-act="ball" data-key="${E(d.key)}" tabindex="-1" aria-hidden="true"
       style="--c:${E(d.med.color)};--d:${G.d}px;left:${l}px;top:${t}px;font-size:${fs}px${intro ? `;animation-delay:${Math.min(i, 14) * 60}ms,1s` : ''}">${d.time}</button>`;
   }).join('') : '';
-  const extra = G && M.globe.length > G.pts.length ? `<span class="globe-more" aria-hidden="true">+${M.globe.length - G.pts.length} more</span>` : '';
-  const knobLabel = !core.S.meds.length ? 'Machine is empty, add a medication first'
-    : M.target ? `Twist: mark ${M.target.time} ${M.target.med.name} as taken${M.target.hold ? ', over your limit right now' : ''}` : 'Nothing due right now';
-  const date = M.now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }).toUpperCase();
+  const extra = G && M.globe.length > G.pts.length ? `<span class="globe-more" aria-hidden="true">+${M.globe.length - G.pts.length} ${L('more', 'en plus')}</span>` : '';
+  const knobLabel = !core.S.meds.length ? L('Machine is empty, add a medication first', 'La machine est vide, ajoute d’abord un médicament')
+    : M.target ? L(`Twist: mark ${M.target.time} ${M.target.med.name} as taken${M.target.hold ? ', over your limit right now' : ''}`,
+      `Tourner : marquer ${M.target.time} ${M.target.med.name} comme prise${M.target.hold ? ', au-dessus de ta limite pour l’instant' : ''}`) : L('Nothing due right now', 'Rien à prendre pour l’instant');
+  const date = M.now.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'short' }).toUpperCase();
   const haul = M.taken;
   const receipt = M.N
-    ? `<div class="receipt__head eyebrow"><span>RECEIPT - TAP TO MARK</span><span>${plural(M.N, 'ITEM', 'ITEMS')}</span></div>${M.doses.map((d, i) => rowHtml(d, M, i, intro)).join('')}`
+    ? `<div class="receipt__head eyebrow"><span>${L('RECEIPT - TAP TO MARK', 'TICKET - TOUCHE POUR COCHER')}</span><span>${L(plural(M.N, 'ITEM', 'ITEMS'), plural(M.N, 'ARTICLE', 'ARTICLES'))}</span></div>${M.doses.map((d, i) => rowHtml(d, M, i, intro)).join('')}`
     : M.prn.length ? ''
     : core.S.meds.length
-      ? `<div class="receipt__head eyebrow"><span>RECEIPT - 0 ITEMS</span></div><p class="receipt__empty">Nothing on the receipt today.</p><p class="muted" style="font-size:14px">Napping meds and days off stay quiet. Check <a href="#/meds">My meds</a> to change that.</p>`
-      : `<div class="receipt__head eyebrow"><span>RECEIPT - 0 ITEMS</span></div><p class="receipt__empty">Your day prints here.</p><p class="muted" style="font-size:14px">Add a medication and every dose lines up by time, ready to tap.</p>`;
+      ? `<div class="receipt__head eyebrow"><span>${L('RECEIPT - 0 ITEMS', 'TICKET - 0 ARTICLE')}</span></div><p class="receipt__empty">${L('Nothing on the receipt today.', 'Rien sur le ticket aujourd’hui.')}</p><p class="muted" style="font-size:14px">${L('Napping meds and days off stay quiet. Check <a href="#/meds">My meds</a> to change that.', 'Les médicaments en pause et les jours sans restent au calme. Passe par <a href="#/meds">Mes médicaments</a> pour changer ça.')}</p>`
+      : `<div class="receipt__head eyebrow"><span>${L('RECEIPT - 0 ITEMS', 'TICKET - 0 ARTICLE')}</span></div><p class="receipt__empty">${L('Your day prints here.', 'Ta journée s’imprime ici.')}</p><p class="muted" style="font-size:14px">${L('Add a medication and every dose lines up by time, ready to tap.', 'Ajoute un médicament et chaque prise s’aligne par heure, prête à être touchée.')}</p>`;
   return `<div class="app">
   <div class="today${intro ? ' enter' : ''}" data-scroll>
-    <header class="hd"><div><p class="eyebrow">${E(date)}</p><h1 class="title">Today</h1></div></header>
-    <section class="mrow" aria-label="Gumball machine">
+    <header class="hd"><div><p class="eyebrow">${E(date)}</p><h1 class="title">${L('Today', 'Aujourd’hui')}</h1></div></header>
+    <section class="mrow" aria-label="${L('Gumball machine', 'Distributeur de boules')}">
       <div class="mscale"><div class="machine">
         <svg width="280" height="306" viewBox="0 0 280 306" aria-hidden="true">
           <rect x="128" y="2" width="24" height="12" rx="4" fill="#C42A1E" stroke="#1D2340" stroke-width="3"/>
@@ -432,15 +455,15 @@ function todayHtml(M, intro) {
       </div></div>
       <div class="side">${sideHtml(M)}</div>
     </section>
-    ${M.N ? `<section class="haul" aria-label="The haul: ${M.taken.length} of ${M.C} doses taken today">
-      <div class="haul__count" aria-hidden="true"><span class="haul__n">${M.taken.length}/${M.C}</span><span class="haul__k">THE HAUL</span></div>
+    ${M.N ? `<section class="haul" aria-label="${L(`The haul: ${M.taken.length} of ${M.C} doses taken today`, `Le butin : ${M.taken.length} prises sur ${M.C} aujourd’hui`)}">
+      <div class="haul__count" aria-hidden="true"><span class="haul__n">${M.taken.length}/${M.C}</span><span class="haul__k">${L('THE HAUL', 'LE BUTIN')}</span></div>
       <div class="haul__balls" aria-hidden="true">${haul.map((d, i) => {
         const land = intro ? true : !T.lastHaul.has(d.key) && T.landed !== d.key;
         return `<span class="hball gumball gumball--sm${land ? ' haul-land' : ''}" data-key="${E(d.key)}" data-time="${d.time}" style="--c:${E(d.med.color)}${intro ? `;animation-delay:${Math.min(i, 10) * 60}ms` : ''}"></span>`;
-      }).join('')}${haul.length ? '' : '<span class="haul__empty">Twist the knob to start your haul.</span>'}</div>
+      }).join('')}${haul.length ? '' : `<span class="haul__empty">${L('Twist the knob to start your haul.', 'Tourne la molette pour lancer ton butin.')}</span>`}</div>
     </section>` : ''}
     <div class="receipt" data-scroll>${calSlipHtml(M, intro)}${receipt}${onSideHtml(M, intro)}
-      <p class="receipt__foot">${I.lock}Receipt kept on this phone. No cloud, no account.</p>
+      <p class="receipt__foot">${I.lock}${L('Receipt kept on this phone. No cloud, no account.', 'Ticket gardé sur ce téléphone. Pas de cloud, pas de compte.')}</p>
     </div>
   </div>
   ${nav('today')}
@@ -572,7 +595,7 @@ const pageToday = page('today', (el, arg, re) => {
     if (counted && M.taken.length === counted && ui.confetti !== today) {
       ui.confetti = today; saveUi();
       setTimeout(() => confetti(r.querySelector('.mrow')), intro ? 350 : 0);
-      say(`All ${plural(counted, 'dose')} taken. Machine empty!`);
+      say(L(`All ${plural(counted, 'dose')} taken. Machine empty!`, `Toutes les prises avalées (${counted}). Machine vide !`));
     }
   }
 
@@ -586,7 +609,7 @@ const pageToday = page('today', (el, arg, re) => {
     replay(root()?.querySelector('.machine'), 'nope'); ctx.toast(nothingText(c));
     return false;
   }
-  const anywayToast = () => ctx.toast(`Logged at ${core.hm(new Date())}, over your limit.`);
+  const anywayToast = () => ctx.toast(L(`Logged at ${core.hm(new Date())}, over your limit.`, `Enregistré à ${core.hm(new Date())}, au-dessus de ta limite.`));
 
   async function take(key, opener) {
     if (!root() || T.busy || WHOA.open) return;
@@ -598,7 +621,7 @@ const pageToday = page('today', (el, arg, re) => {
     const d = M.doses.find(x => x.key === key) || d0;
     const mach = r.querySelector('.machine'), ball = mach.querySelector('.gball' + sel(key)), haul = r.querySelector('.haul__balls');
     T.turns++;
-    if (rm() || !ball || !haul) { T.shown = T.turns; say(`${d.med.name} ${d.time} taken.`); core.answer(key, 'taken'); if (g === 'anyway') anywayToast(); return; }
+    if (rm() || !ball || !haul) { T.shown = T.turns; say(L(`${d.med.name} ${d.time} taken.`, `${d.med.name} ${d.time} : pris.`)); core.answer(key, 'taken'); if (g === 'anyway') anywayToast(); return; }
     T.busy = true;
     replay(mach, 'jiggle');
     mach.querySelector('.knob svg').style.setProperty('--turns', T.turns); T.shown = T.turns;
@@ -609,7 +632,7 @@ const pageToday = page('today', (el, arg, re) => {
     haul.insertBefore(hb, after || null); layoutHaul(haul);
     try { await flyToHaul(ball, hb, mach.querySelector('.chute'), d.med.color); } catch (e) { /* animation cancelled */ }
     T.busy = false; T.landed = key;
-    say(`${d.med.name} ${d.time} taken.`);
+    say(L(`${d.med.name} ${d.time} taken.`, `${d.med.name} ${d.time} : pris.`));
     core.answer(key, 'taken');
     if (g === 'anyway') anywayToast();
   }
@@ -626,7 +649,8 @@ const pageToday = page('today', (el, arg, re) => {
     if (g === 'anyway') anywayToast();
     else {
       const n = core.intakes(id).filter(x => Date.now() - x.t < 864e5).length;
-      say(`${m.name} logged at ${t}. ${m.amount && m.maxDay ? `${num(c.used)} of ${num(m.maxDay)} ${unitLong(m.unit)}` : n} in the last 24 hours.`);
+      say(L(`${m.name} logged at ${t}. ${m.amount && m.maxDay ? `${num(c.used)} of ${num(m.maxDay)} ${unitLong(m.unit)}` : n} in the last 24 hours.`,
+        `${m.name} enregistré à ${t}. ${m.amount && m.maxDay ? `${num(c.used)} sur ${num(m.maxDay)} ${unitLong(m.unit)}` : n} ces dernières 24 heures.`));
     }
   }
   function undoPrn(t) {
@@ -636,7 +660,7 @@ const pageToday = page('today', (el, arg, re) => {
     const done = () => {
       T.busy = false;
       if (key) core.undo(key); else core.undoExtra(id, ts);
-      ctx.toast(`Undone. ${lab} is off the tally.`);
+      ctx.toast(L(`Undone. ${lab} is off the tally.`, `Annulé. ${lab} ne compte plus.`));
       el.querySelector(`[data-fid="prn-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
     };
     if (rm() || !li) return done();
@@ -652,7 +676,7 @@ const pageToday = page('today', (el, arg, re) => {
     const d = M.doses.find(x => x.key === key); if (!d) return;
     const mach = r.querySelector('.machine'), hb = r.querySelector('.hball' + sel(key));
     if (d.st === 'taken') T.turns--;
-    const finish = () => { say(`${d.med.name} ${d.time} put back.`); T.restored = key; core.undo(key); };
+    const finish = () => { say(L(`${d.med.name} ${d.time} put back.`, `${d.med.name} ${d.time} remis dans la machine.`)); T.restored = key; core.undo(key); };
     if (rm() || !hb || !mach || d.st !== 'taken') { T.shown = T.turns; finish(); return; }
     const now = new Date();
     const back = { ...d, st: now < d.due ? 'upcoming' : now - d.due < core.WINDOW ? 'due' : 'missed' };
@@ -673,16 +697,16 @@ const pageToday = page('today', (el, arg, re) => {
     const t = e.target.closest('[data-act]'); if (!t) return;
     const act = t.dataset.act;
     if (act === 'cal') {
-      if (core.exportIcs()) { say('Calendar file downloaded.'); ctx.toast(CAL_DONE); }   // saves: the slip goes away
-      else ctx.toast('Nothing to put in a calendar yet.');
+      if (core.exportIcs()) { say(L('Calendar file downloaded.', 'Fichier calendrier téléchargé.')); ctx.toast(CAL_DONE); }   // saves: the slip goes away
+      else ctx.toast(L('Nothing to put in a calendar yet.', 'Rien à mettre dans un calendrier pour l’instant.'));
     } else if (act === 'calhow') SET.calOpen = true;   // the link itself goes to Settings
     else if (act === 'knob') {
       if (M.target) take(M.target.key, t);
       else {
         replay(root().querySelector('.machine'), 'jiggle'); replay(t, 'nope');
-        if (!core.S.meds.length) ctx.toast('Load a gumball first: tap Add.');
-        else if (M.missed.length) ctx.toast('Nothing due. Took a missed one late? Tap it on the receipt.');
-        else if (!M.N && M.prn.length) ctx.toast('Nothing scheduled. Log as-needed meds On the side.');
+        if (!core.S.meds.length) ctx.toast(L('Load a gumball first: tap Add.', 'Charge d’abord une boule : touche Ajouter.'));
+        else if (M.missed.length) ctx.toast(L('Nothing due. Took a missed one late? Tap it on the receipt.', 'Rien à prendre. Tu as rattrapé une prise manquée ? Touche-la sur le ticket.'));
+        else if (!M.N && M.prn.length) ctx.toast(L('Nothing scheduled. Log as-needed meds On the side.', 'Rien de prévu. Note tes médicaments au besoin dans En extra.'));
       }
     } else if (act === 'ball') take(t.dataset.key, root().querySelector('.knob'));
     else if (act === 'row') {
@@ -690,9 +714,9 @@ const pageToday = page('today', (el, arg, re) => {
       if (d.st === 'taken' || d.st === 'skipped') undo(d.key); else take(d.key, t);
     } else if (act === 'skip') {
       const d = M.doses.find(x => x.key === t.dataset.key); if (!d || T.busy) return;
-      say(`${d.med.name} ${d.time} skipped.`);
+      say(L(`${d.med.name} ${d.time} skipped.`, `${d.med.name} ${d.time} : sauté.`));
       core.answer(d.key, 'skipped');   // saves, Today redraws
-      ctx.toast(`Skipped ${d.time} ${d.med.name}. No judgement here.`);
+      ctx.toast(L(`Skipped ${d.time} ${d.med.name}. No judgement here.`, `${d.time} ${d.med.name} passé. Zéro jugement ici.`));
       el.querySelector(`[data-fid="row-${CSS.escape(d.key)}"]`)?.focus({ preventScroll: true });
     } else if (act === 'prn') takePrn(t.dataset.id, t);
     else if (act === 'prnundo') undoPrn(t);
@@ -726,7 +750,11 @@ const pageToday = page('today', (el, arg, re) => {
 // G02 ADD / EDIT
 // =====================================================================
 const FORM = { key: '', F: null, returnTo: '#/today', confirmDel: false, chkOk: null, undo: null, autoLims: false };
-const FORMS_OPTS = () => core.FORMS.map(f => [f, f]);
+const FORMS_OPTS = () => core.FORMS.map(f => [f, core.formLabel(f)]);
+const NONE_SET = L('None set', 'Aucune');
+const KEEP_GOING = L('Keeps going until you pause or remove it.', 'Continue jusqu’à ce que tu le mettes en pause ou le retires.');
+const END_HELP = L('After the last day its calendar reminders stop and it graduates.', 'Après le dernier jour, ses rappels s’arrêtent et il décroche son diplôme.');
+const CAL_STALE = L(' Your calendar needs the new file.', ' Ton calendrier a besoin du nouveau fichier.');
 const segHtml = (name, label, opts, cur) => {
   const i = Math.max(0, opts.findIndex(o => o[0] === cur));
   return `<div class="seg" role="group" aria-label="${label}" data-seg="${name}" style="--n:${opts.length};--i:${i}"><span class="seg__thumb" aria-hidden="true"></span>${
@@ -737,6 +765,8 @@ function setSeg(segEl, v) {
   segEl.style.setProperty('--i', Math.max(0, i));
   bs.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))));
 }
+const unitBtn = F => F.every.unit === 'h' ? (F.every.n === 1 ? L('hour', 'heure') : L('hours', 'heures')) : 'min';
+const unitAria = F => L(`Switch unit, now ${F.every.unit === 'h' ? 'hours' : 'minutes'}`, `Changer d’unité, actuellement en ${F.every.unit === 'h' ? 'heures' : 'minutes'}`);
 const toMin = t => { const [h, m] = String(t).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 const fromMin = m => `${core.pad(Math.floor(m / 60))}:${core.pad(m % 60)}`;
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -783,15 +813,16 @@ function formData(F) {
 }
 function limSum(F) {
   const d = formData(F);
-  const rules = d.apart.map(r => `${core.gapText(r.gap)} from ${core.medById(r.id).name}`);
-  return [limText({ maxDay: d.maxDay, unit: d.unit, minGap: d.minGap }), ...rules].filter(Boolean).join(', ') || 'None set';
+  const rules = d.apart.map(r => `${core.gapText(r.gap)} ${L('from', 'après')} ${core.medById(r.id).name}`);
+  return [limText({ maxDay: d.maxDay, unit: d.unit, minGap: d.minGap }), ...rules].filter(Boolean).join(', ') || NONE_SET;
 }
 const intervalTimes = F => toMin(F.until) > toMin(F.from) ? core.timesOf({ mode: 'every', every: F.every, from: F.from, until: F.until }) : [];
 const planTimes = F => F.mode === 'times' ? [...F.times].sort() : F.mode === 'every' ? intervalTimes(F) : [];
 function summaryText(F) {
   const sl = intervalTimes(F);
-  if (!sl.length) return 'Until has to be later than From.';
-  return `${plural(sl.length, 'gumball')} a day: ${sl.length > 6 ? sl.slice(0, 4).join(', ') + ' ... ' + sl[sl.length - 1] : sl.join(', ')}`;
+  if (!sl.length) return L('Until has to be later than From.', '« Jusqu’à » doit venir après « De ».');
+  const list = sl.length > 6 ? sl.slice(0, 4).join(', ') + ' ... ' + sl[sl.length - 1] : sl.join(', ');
+  return L(`${plural(sl.length, 'gumball')} a day: ${list}`, `${plural(sl.length, 'boule', 'boules')} par jour : ${list}`);
 }
 // Every gap shorter than the minimum, in day order, the overnight wrap last.
 function shortGaps(times, gap) {
@@ -823,21 +854,28 @@ function chkModel(F) {
   const u = data.unit, lines = [];
   const mx = probs.find(p => p.type === 'max');
   const oneOver = mx && mx.amount > mx.max + 1e-9;
-  if (oneOver) lines.push(`One dose is <b>${E(amt(mx.amount, u))}</b>, more than your <b>${E(amt(mx.max, u))}</b> max. Check the amount or the max.`);
-  else if (mx) lines.push(`${mx.count} doses &times; ${E(amt(mx.amount, u))} = <b>${E(amt(mx.total, u))}</b>, over your <b>${E(amt(mx.max, u))}</b> max.`);
+  if (oneOver) lines.push(L(`One dose is <b>${E(amt(mx.amount, u))}</b>, more than your <b>${E(amt(mx.max, u))}</b> max. Check the amount or the max.`,
+    `Une prise fait <b>${E(amt(mx.amount, u))}</b>, plus que ton max de <b>${E(amt(mx.max, u))}</b>. Vérifie la quantité ou le max.`));
+  else if (mx) lines.push(L(`${mx.count} doses &times; ${E(amt(mx.amount, u))} = <b>${E(amt(mx.total, u))}</b>, over your <b>${E(amt(mx.max, u))}</b> max.`,
+    `${mx.count} prises &times; ${E(amt(mx.amount, u))} = <b>${E(amt(mx.total, u))}</b>, au-dessus de ton max de <b>${E(amt(mx.max, u))}</b>.`));
   const gaps = probs.some(p => p.type === 'gap') ? shortGaps(planTimes(F), data.minGap) : [];
   const facts = gaps.map(g => g.wrap
-    ? `<b>${g.a}</b> tonight and <b>${g.b}</b> tomorrow are only <b>${durText(g.apart)}</b> apart. Your gap is <b>${core.gapText(data.minGap)}</b>.`
-    : `<b>${g.a}</b> and <b>${g.b}</b> are only <b>${durText(g.apart)}</b> apart. Your gap is <b>${core.gapText(data.minGap)}</b>.`);
+    ? L(`<b>${g.a}</b> tonight and <b>${g.b}</b> tomorrow are only <b>${durText(g.apart)}</b> apart. Your gap is <b>${core.gapText(data.minGap)}</b>.`,
+      `<b>${g.a}</b> ce soir et <b>${g.b}</b> demain ne sont qu’à <b>${durText(g.apart)}</b> d’écart. Ton écart minimum est de <b>${core.gapText(data.minGap)}</b>.`)
+    : L(`<b>${g.a}</b> and <b>${g.b}</b> are only <b>${durText(g.apart)}</b> apart. Your gap is <b>${core.gapText(data.minGap)}</b>.`,
+      `<b>${g.a}</b> et <b>${g.b}</b> ne sont qu’à <b>${durText(g.apart)}</b> d’écart. Ton écart minimum est de <b>${core.gapText(data.minGap)}</b>.`));
   // keep-apart clashes: one per other medication, the worst one
   const aps = probs.filter(p => p.type === 'apart');
   aps.forEach(p => facts.push(p.apart
-    ? `<b>${p.a}</b> is only <b>${durText(p.apart)}</b> from ${E(p.other)} at <b>${p.b}</b>. Keep them <b>${core.gapText(p.gap)}</b> apart.`
-    : `<b>${p.a}</b> is at the same time as ${E(p.other)}. Keep them <b>${core.gapText(p.gap)}</b> apart.`));
+    ? L(`<b>${p.a}</b> is only <b>${durText(p.apart)}</b> from ${E(p.other)} at <b>${p.b}</b>. Keep them <b>${core.gapText(p.gap)}</b> apart.`,
+      `<b>${p.a}</b> n’est qu’à <b>${durText(p.apart)}</b> de ${E(p.other)} à <b>${p.b}</b>. Garde <b>${core.gapText(p.gap)}</b> entre les deux.`)
+    : L(`<b>${p.a}</b> is at the same time as ${E(p.other)}. Keep them <b>${core.gapText(p.gap)}</b> apart.`,
+      `<b>${p.a}</b> tombe en même temps que ${E(p.other)}. Garde <b>${core.gapText(p.gap)}</b> entre les deux.`)));
   const shown = facts.slice(0, 3 - lines.length);   // at most 3 fact lines, then the "+N more" line
   lines.push(...shown);
   const rest = facts.length - shown.length;
-  if (rest) lines.push(!aps.length ? `+${rest} more ${rest === 1 ? 'gap' : 'gaps'} too short` : `+${rest} more too close`);
+  if (rest) lines.push(!aps.length ? L(`+${rest} more ${rest === 1 ? 'gap' : 'gaps'} too short`, `+${rest} ${rest === 1 ? 'autre écart trop court' : 'autres écarts trop courts'}`)
+    : L(`+${rest} more too close`, `+${rest} ${rest === 1 ? 'autre trop proche' : 'autres trop proches'}`));
   let sug = null;
   if (!oneOver) {
     const s = F.mode === 'every' && toMin(F.until) > toMin(F.from) ? core.suggestTimes(data, F.from, F.until) : core.suggestTimes(data);
@@ -845,7 +883,7 @@ function chkModel(F) {
   }
   return { lines, sug };
 }
-const chipsHtml = (times, fresh, stagger) => times.map((t, i) => `<button type="button" class="chip sq${t === fresh || stagger ? ' is-new' : ''}" data-act="rmtime" data-t="${t}" data-fid="time-${t}" aria-label="Remove ${t}"${stagger ? ` style="animation-delay:${i * 60}ms"` : ''}>${t}${I.xRed}</button>`).join('');
+const chipsHtml = (times, fresh, stagger) => times.map((t, i) => `<button type="button" class="chip sq${t === fresh || stagger ? ' is-new' : ''}" data-act="rmtime" data-t="${t}" data-fid="time-${t}" aria-label="${L('Remove', 'Retirer')} ${t}"${stagger ? ` style="animation-delay:${i * 60}ms"` : ''}>${t}${I.xRed}</button>`).join('');
 
 // "Keep apart from": rules as removable chips, then pick another medication + a gap. Works in every mode.
 function apartHtml(F, selfId, fresh) {
@@ -853,24 +891,24 @@ function apartHtml(F, selfId, fresh) {
   const others = core.S.meds.filter(m => m.id !== selfId && !rules.some(r => r.id === m.id));
   const chips = rules.length ? `<div class="chips aprules">${rules.map(r => {
     const name = core.medById(r.id).name, g = core.gapText(r.gap);
-    return `<button type="button" class="chip aprule sq${r.id === fresh ? ' is-new' : ''}" data-act="aprm" data-id="${E(r.id)}" data-fid="aprm-${E(r.id)}" aria-label="${E(`Remove rule: ${g} from ${name}`)}"><span class="aprule__n">${E(name)}</span><span class="aprule__g">&middot; ${g}</span>${I.xRed}</button>`;
+    return `<button type="button" class="chip aprule sq${r.id === fresh ? ' is-new' : ''}" data-act="aprm" data-id="${E(r.id)}" data-fid="aprm-${E(r.id)}" aria-label="${E(L(`Remove rule: ${g} from ${name}`, `Retirer la règle : ${g} d’écart avec ${name}`))}"><span class="aprule__n">${E(name)}</span><span class="aprule__g">&middot; ${g}</span>${I.xRed}</button>`;
   }).join('')}</div>` : '';
   let add;
-  if (!core.S.meds.some(m => m.id !== selfId)) add = '<p class="slip">Add the other medication first, then come back.</p>';
-  else if (!others.length) add = '<p class="help">Every other medication already has a rule here.</p>';
+  if (!core.S.meds.some(m => m.id !== selfId)) add = `<p class="slip">${L('Add the other medication first, then come back.', 'Ajoute d’abord l’autre médicament, puis reviens ici.')}</p>`;
+  else if (!others.length) add = `<p class="help">${L('Every other medication already has a rule here.', 'Tous les autres médicaments ont déjà leur règle ici.')}</p>`;
   else {
     const pick = F.apPick;
     if (pick.id && !others.some(m => m.id === pick.id)) pick.id = '';
     add = `<div class="apadd">
-      <label class="sr-only" for="f-apmed">Medication to keep apart from</label>
-      <span class="select"><select id="f-apmed" class="input" data-fid="f-apmed" aria-describedby="e-apart"><option value="">Pick a medication</option>${others.map(m => `<option value="${E(m.id)}"${m.id === pick.id ? ' selected' : ''}>${E(m.name)}${m.paused ? ' (napping)' : ''}</option>`).join('')}</select></span>
-      <div class="apadd__row"><label class="sr-only" for="f-apgap">Gap between them</label>
-        <span class="select"><select id="f-apgap" class="input" data-fid="f-apgap" aria-describedby="e-apart"><option value="0">Gap</option>${core.APART_GAPS.map(g => `<option value="${g}"${g === pick.gap ? ' selected' : ''}>${core.gapText(g)} apart</option>`).join('')}</select></span>
-        <button type="button" class="btn btn--sm btn--yellow sq" data-act="apadd" data-fid="apadd">Add rule</button></div>
-      <p class="err" id="e-apart" hidden>Pick a medication and a gap.</p></div>`;
+      <label class="sr-only" for="f-apmed">${L('Medication to keep apart from', 'Médicament à espacer')}</label>
+      <span class="select"><select id="f-apmed" class="input" data-fid="f-apmed" aria-describedby="e-apart"><option value="">${L('Pick a medication', 'Choisis un médicament')}</option>${others.map(m => `<option value="${E(m.id)}"${m.id === pick.id ? ' selected' : ''}>${E(m.name)}${m.paused ? L(' (napping)', ' (en pause)') : ''}</option>`).join('')}</select></span>
+      <div class="apadd__row"><label class="sr-only" for="f-apgap">${L('Gap between them', 'Écart entre les deux')}</label>
+        <span class="select"><select id="f-apgap" class="input" data-fid="f-apgap" aria-describedby="e-apart"><option value="0">${L('Gap', 'Écart')}</option>${core.APART_GAPS.map(g => `<option value="${g}"${g === pick.gap ? ' selected' : ''}>${L(`${core.gapText(g)} apart`, `${core.gapText(g)} d’écart`)}</option>`).join('')}</select></span>
+        <button type="button" class="btn btn--sm btn--yellow sq" data-act="apadd" data-fid="apadd">${L('Add rule', 'Ajouter la règle')}</button></div>
+      <p class="err" id="e-apart" hidden>${L('Pick a medication and a gap.', 'Choisis un médicament et un écart.')}</p></div>`;
   }
-  return `<fieldset class="lims__gap apart" aria-describedby="h-apart"><legend class="label">Keep apart from</legend>
-    <p class="help" id="h-apart" style="margin-top:0">Some pairs need space, like a probiotic and an antibiotic. Copy the gap from the leaflet or your doctor. It works both ways.</p>
+  return `<fieldset class="lims__gap apart" aria-describedby="h-apart"><legend class="label">${L('Keep apart from', 'Espacer de')}</legend>
+    <p class="help" id="h-apart" style="margin-top:0">${L('Some pairs need space, like a probiotic and an antibiotic. Copy the gap from the leaflet or your doctor. It works both ways.', 'Certains duos ont besoin d’air, comme un probiotique et un antibiotique. Recopie l’écart de la notice ou de ton médecin. Ça marche dans les deux sens.')}</p>
     ${chips}${add}</fieldset>`;
 }
 
@@ -878,22 +916,22 @@ function limsHtml(F, selfId) {
   return `<section class="lims" data-lims>
     <button type="button" class="lims__hd" aria-expanded="${F.limsOpen}" aria-controls="lims-body" data-act="lims" data-fid="lims">
       <span class="ic" aria-hidden="true">${SHIELD}</span>
-      <span class="lims__t">Safety limits<small data-limsum>None set</small><small data-limsum2 hidden>As-needed meds are where limits earn their keep.</small></span>
+      <span class="lims__t">${L('Safety limits', 'Limites de sécurité')}<small data-limsum>${NONE_SET}</small><small data-limsum2 hidden>${L('As-needed meds are where limits earn their keep.', 'C’est sur les médicaments au besoin que les limites servent le plus.')}</small></span>
       <svg class="lims__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </button>
     <div class="lims__body" id="lims-body"${F.limsOpen ? '' : ' hidden'}>
-      <p class="help" style="margin-top:0">Copy these from the leaflet or from your doctor. Pillbell never suggests a number.</p>
-      <label class="label" for="f-max">Max per day</label>
+      <p class="help" style="margin-top:0">${L('Copy these from the leaflet or from your doctor. Pillbell never suggests a number.', 'Recopie-les de la notice ou de ton médecin. Pillbell ne suggère jamais de chiffre.')}</p>
+      <label class="label" for="f-max">${L('Max per day', 'Max par jour')}</label>
       <div class="lims__max">
         <input id="f-max" class="input" type="text" inputmode="decimal" autocomplete="off" value="${E(F.max)}" data-fid="f-max" aria-describedby="lims-unit h-max e-max e-maxlow">
         <span class="lims__unit" id="lims-unit" data-limunit></span>
       </div>
-      <p class="help" id="h-max">Counted over any 24 hours, not just since midnight.</p>
-      <p class="err" id="e-max" hidden>Numbers only, like 400 or 2.5.</p>
-      <p class="err" id="e-maxlow" hidden>That's less than one dose. Double-check the leaflet.</p>
+      <p class="help" id="h-max">${L('Counted over any 24 hours, not just since midnight.', 'Compté sur 24 heures glissantes, pas seulement depuis minuit.')}</p>
+      <p class="err" id="e-max" hidden>${L('Numbers only, like 400 or 2.5.', 'Des chiffres seulement, comme 400 ou 2,5.')}</p>
+      <p class="err" id="e-maxlow" hidden>${L("That's less than one dose. Double-check the leaflet.", 'C’est moins qu’une prise. Revérifie la notice.')}</p>
       <fieldset class="lims__gap">
-        <legend class="label">Min time between doses</legend>
-        <div class="chips gapchips">${core.GAPS.map(g => `<label class="chip"><input class="sr-only" type="radio" name="gap" value="${g}" data-fid="gap-${g}"${F.minGap === g ? ' checked' : ''}>${g ? core.gapText(g) : 'None'}</label>`).join('')}</div>
+        <legend class="label">${L('Min time between doses', 'Écart minimum entre deux prises')}</legend>
+        <div class="chips gapchips">${core.GAPS.map(g => `<label class="chip"><input class="sr-only" type="radio" name="gap" value="${g}" data-fid="gap-${g}"${F.minGap === g ? ' checked' : ''}>${g ? core.gapText(g) : L('None', 'Aucun')}</label>`).join('')}</div>
       </fieldset>
       <div data-apart>${apartHtml(F, selfId)}</div>
     </div>
@@ -910,71 +948,71 @@ function formPage(el, id, re) {
   }
   const F = FORM.F;
   if (id && !med) {
-    el.innerHTML = `<div class="app sheet${re ? '' : ' enter'}"><header class="fhd"><a class="xbtn sq" href="#/meds" aria-label="Close">${I.x}</a><h1 class="title">Edit gumball</h1></header>
-      <div class="pg fpg"><p class="sub" style="margin-top:12px">That medication isn't in the machine any more.</p><p style="margin-top:16px"><a class="btn btn--yellow" href="#/meds">Back to My meds</a></p></div></div>`;
+    el.innerHTML = `<div class="app sheet${re ? '' : ' enter'}"><header class="fhd"><a class="xbtn sq" href="#/meds" aria-label="${L('Close', 'Fermer')}">${I.x}</a><h1 class="title">${L('Edit gumball', 'Modifier la boule')}</h1></header>
+      <div class="pg fpg"><p class="sub" style="margin-top:12px">${L("That medication isn't in the machine any more.", 'Ce médicament n’est plus dans la machine.')}</p><p style="margin-top:16px"><a class="btn btn--yellow" href="#/meds">${L('Back to My meds', 'Retour à Mes médicaments')}</a></p></div></div>`;
     return;
   }
   const today = core.ymd(new Date());
   const prn = F.mode === 'asneeded';
   el.innerHTML = `<div class="app sheet${re ? '' : ' enter'}">
-  <header class="fhd"><a class="xbtn sq" href="${FORM.returnTo}" aria-label="Close without saving" data-fid="close">${I.x}</a><h1 class="title">${id ? 'Edit gumball' : 'New gumball'}</h1></header>
+  <header class="fhd"><a class="xbtn sq" href="${FORM.returnTo}" aria-label="${L('Close without saving', 'Fermer sans enregistrer')}" data-fid="close">${I.x}</a><h1 class="title">${id ? L('Edit gumball', 'Modifier la boule') : L('New gumball', 'Nouvelle boule')}</h1></header>
   <form class="pg fpg" id="medform" novalidate data-scroll>
     <div class="frow1"><span class="gumball pball" aria-hidden="true" style="--c:${E(F.color)}"></span>
-      <div class="grow"><label class="label" for="f-name" style="margin-top:0">Name</label>
-        <input id="f-name" class="input" name="name" maxlength="60" autocomplete="off" autocapitalize="words" placeholder="e.g. Amoxicillin" value="${E(F.name)}" data-fid="f-name" aria-describedby="e-name">
-        <p class="err" id="e-name" hidden>Give it a name so you know what to gulp.</p></div></div>
+      <div class="grow"><label class="label" for="f-name" style="margin-top:0">${L('Name', 'Nom')}</label>
+        <input id="f-name" class="input" name="name" maxlength="60" autocomplete="off" autocapitalize="words" placeholder="${L('e.g. Amoxicillin', 'ex. Amoxicilline')}" value="${E(F.name)}" data-fid="f-name" aria-describedby="e-name">
+        <p class="err" id="e-name" hidden>${L('Give it a name so you know what to gulp.', 'Donne-lui un nom pour savoir ce que tu avales.')}</p></div></div>
     <div class="two two--amt">
-      <div><label class="label" for="f-amt">Amount</label>
+      <div><label class="label" for="f-amt">${L('Amount', 'Quantité')}</label>
         <input id="f-amt" class="input" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="400" value="${E(F.amt)}" data-fid="f-amt" aria-describedby="h-amt e-amt"></div>
-      <div><label class="label" for="f-unit">Unit</label>
+      <div><label class="label" for="f-unit">${L('Unit', 'Unité')}</label>
         <span class="select"><select id="f-unit" class="input" name="unit" data-fid="f-unit" aria-describedby="h-amt e-unit">
-          <option value="">None</option>${core.UNITS.map(u => `<option value="${u}"${F.unit === u ? ' selected' : ''}>${u}</option>`).join('')}
+          <option value="">${L('None', 'Aucune')}</option>${core.UNITS.map(u => `<option value="${u}"${F.unit === u ? ' selected' : ''}>${E(core.unitLabel(u, 1))}</option>`).join('')}
         </select></span></div>
     </div>
-    <p class="help" id="h-amt">Optional. Fill both to use Safety limits.</p>
-    <p class="err" id="e-amt" hidden>Numbers only, like 400 or 2.5.</p>
-    <p class="err" id="e-unit" hidden>Pick a unit for that amount.</p>
-    ${F.legacy ? `<p class="warn">Your old dose said "${E(F.legacy)}". Pop it into Amount and Unit, or keep it in the Note.</p>` : ''}
+    <p class="help" id="h-amt">${L('Optional. Fill both to use Safety limits.', 'Facultatif. Remplis les deux pour utiliser les Limites de sécurité.')}</p>
+    <p class="err" id="e-amt" hidden>${L('Numbers only, like 400 or 2.5.', 'Des chiffres seulement, comme 400 ou 2,5.')}</p>
+    <p class="err" id="e-unit" hidden>${L('Pick a unit for that amount.', 'Choisis une unité pour cette quantité.')}</p>
+    ${F.legacy ? `<p class="warn">${L(`Your old dose said "${E(F.legacy)}". Pop it into Amount and Unit, or keep it in the Note.`, `Ton ancienne dose disait « ${E(F.legacy)} ». Glisse-la dans Quantité et Unité, ou garde-la dans la Note.`)}</p>` : ''}
     <label class="label" for="f-note">Note</label>
-    <input id="f-note" class="input" name="note" maxlength="120" autocomplete="off" placeholder="With food" value="${E(F.note)}" data-fid="f-note">
-    <span class="label" id="l-form">Form</span>
-    ${segHtml('form', 'Form', FORMS_OPTS(), F.form)}
-    <span class="label">Gumball colour</span>
-    <div class="colours" role="group" aria-label="Gumball colour">${core.COLORS.map(c => `<button type="button" class="colour" data-act="colour" data-c="${c}" data-fid="col-${c}" aria-label="${COLOUR_NAMES[c] || c}" aria-pressed="${c === F.color}"><span class="gumball" style="--c:${c}"></span></button>`).join('')}</div>
-    <span class="label">Schedule</span>
-    ${segHtml('mode', 'Schedule', [['times', 'Set times'], ['every', 'Every X'], ['asneeded', 'As needed']], F.mode)}
+    <input id="f-note" class="input" name="note" maxlength="120" autocomplete="off" placeholder="${L('With food', 'Pendant le repas')}" value="${E(F.note)}" data-fid="f-note">
+    <span class="label" id="l-form">${L('Form', 'Forme')}</span>
+    ${segHtml('form', L('Form', 'Forme'), FORMS_OPTS(), F.form)}
+    <span class="label">${L('Gumball colour', 'Couleur de la boule')}</span>
+    <div class="colours" role="group" aria-label="${L('Gumball colour', 'Couleur de la boule')}">${core.COLORS.map(c => `<button type="button" class="colour" data-act="colour" data-c="${c}" data-fid="col-${c}" aria-label="${COLOUR_NAMES[c] || c}" aria-pressed="${c === F.color}"><span class="gumball" style="--c:${c}"></span></button>`).join('')}</div>
+    <span class="label">${L('Schedule', 'Horaires')}</span>
+    ${segHtml('mode', L('Schedule', 'Horaires'), [['times', L('Set times', 'Heures fixes')], ['every', L('Every X', 'Toutes les X')], ['asneeded', L('As needed', 'Au besoin')]], F.mode)}
     <div data-wrap="times"${F.mode === 'times' ? '' : ' hidden'}>
-      <div class="chips" data-chips>${chipsHtml(F.times)}<span class="addtime"><button type="button" class="chip chip--add sq" data-act="addtime" data-fid="addtime">+ Add time</button><input type="time" class="addtime__in" tabindex="-1" aria-hidden="true" data-addtime></span></div>
-      <div class="addrow" data-addrow hidden><label class="sr-only" for="f-addtime">New time</label><input id="f-addtime" type="time" class="input" value="12:00"><button type="button" class="btn btn--sm btn--yellow" data-act="addconfirm">Add</button></div>
-      <p class="err" id="e-times" hidden>Add at least one time.</p>
+      <div class="chips" data-chips>${chipsHtml(F.times)}<span class="addtime"><button type="button" class="chip chip--add sq" data-act="addtime" data-fid="addtime">${L('+ Add time', '+ Ajouter une heure')}</button><input type="time" class="addtime__in" tabindex="-1" aria-hidden="true" data-addtime></span></div>
+      <div class="addrow" data-addrow hidden><label class="sr-only" for="f-addtime">${L('New time', 'Nouvelle heure')}</label><input id="f-addtime" type="time" class="input" value="12:00"><button type="button" class="btn btn--sm btn--yellow" data-act="addconfirm">${L('Add', 'Ajouter')}</button></div>
+      <p class="err" id="e-times" hidden>${L('Add at least one time.', 'Ajoute au moins une heure.')}</p>
     </div>
     <div data-wrap="every"${F.mode === 'every' ? '' : ' hidden'}>
-      <div class="stepper"><span class="stepper__lbl">Every</span>
-        <button type="button" class="rb sq" data-act="dec" aria-label="Less often" data-fid="dec">-</button>
+      <div class="stepper"><span class="stepper__lbl">${L('Every', 'Toutes les')}</span>
+        <button type="button" class="rb sq" data-act="dec" aria-label="${L('Less often', 'Moins souvent')}" data-fid="dec">-</button>
         <span class="stepper__v" aria-live="polite" data-ev>${F.every.n}</span>
-        <button type="button" class="rb sq" data-act="inc" aria-label="More often" data-fid="inc">+</button>
-        <button type="button" class="chip sq" data-act="unit" data-fid="unit" data-unit aria-label="Switch unit, now ${F.every.unit === 'h' ? 'hours' : 'minutes'}">${F.every.unit === 'h' ? (F.every.n === 1 ? 'hour' : 'hours') : 'min'}</button></div>
-      <div class="two"><div><label class="label" for="f-from">From</label><input id="f-from" class="input" type="time" value="${F.from}" data-fid="f-from"></div>
-        <div><label class="label" for="f-until">Until</label><input id="f-until" class="input" type="time" value="${F.until}" data-fid="f-until"></div></div>
+        <button type="button" class="rb sq" data-act="inc" aria-label="${L('More often', 'Plus souvent')}" data-fid="inc">+</button>
+        <button type="button" class="chip sq" data-act="unit" data-fid="unit" data-unit aria-label="${unitAria(F)}">${unitBtn(F)}</button></div>
+      <div class="two"><div><label class="label" for="f-from">${L('From', 'De')}</label><input id="f-from" class="input" type="time" value="${F.from}" data-fid="f-from"></div>
+        <div><label class="label" for="f-until">${L('Until', 'Jusqu’à')}</label><input id="f-until" class="input" type="time" value="${F.until}" data-fid="f-until"></div></div>
       <p class="slip" aria-live="polite" data-summary>${E(summaryText(F))}</p>
     </div>
     <div data-wrap="prn"${prn ? '' : ' hidden'}>
-      <p class="slip">No schedule, so it stays out of your calendar. It waits On the side on Today, next to an "I took one" button.</p>
+      <p class="slip">${L('No schedule, so it stays out of your calendar. It waits On the side on Today, next to an "I took one" button.', 'Pas d’horaire, donc pas de place dans ton calendrier. Il t’attend En extra sur Aujourd’hui, à côté d’un bouton « J’en ai pris un ».')}</p>
     </div>
     <div data-chkbox role="status" aria-live="polite"></div>
     ${limsHtml(F, id)}
     <div data-wrap="days"${prn ? ' hidden' : ''}>
-      <span class="label">Repeat on</span>
-      <div class="days" role="group" aria-label="Repeat days" data-days>${DAY_ORDER.map(d => `<button type="button" class="day sq" data-act="day" data-d="${d}" data-fid="day-${d}" aria-label="${DAY_FULL[d]}" aria-pressed="${F.days.includes(d)}">${DAY_FULL[d][0]}</button>`).join('')}</div>
-      <p class="err" id="e-days" hidden>Pick at least one day.</p>
+      <span class="label">${L('Repeat on', 'Jours')}</span>
+      <div class="days" role="group" aria-label="${L('Repeat days', 'Jours de prise')}" data-days>${DAY_ORDER.map(d => `<button type="button" class="day sq" data-act="day" data-d="${d}" data-fid="day-${d}" aria-label="${cap(DAY_FULL[d])}" aria-pressed="${F.days.includes(d)}">${cap(DAY_FULL[d])[0]}</button>`).join('')}</div>
+      <p class="err" id="e-days" hidden>${L('Pick at least one day.', 'Choisis au moins un jour.')}</p>
     </div>
-    <span class="label">Course ends</span>
-    ${segHtml('ends', 'Course ends', [['ongoing', 'Ongoing'], ['date', 'On a date']], F.endOn ? 'date' : 'ongoing')}
-    <div data-wrap="end"${F.endOn ? '' : ' hidden'}><label class="label" for="f-end">Last day</label><input id="f-end" class="input" type="date" min="${today}" value="${E(F.end)}" data-fid="f-end"><p class="err" id="e-end" hidden>Pick the last day.</p></div>
-    <p class="help" data-endhelp>${F.endOn ? 'After the last day its calendar reminders stop and it graduates.' : 'Keeps going until you pause or remove it.'}</p>
+    <span class="label">${L('Course ends', 'Fin du traitement')}</span>
+    ${segHtml('ends', L('Course ends', 'Fin du traitement'), [['ongoing', L('Ongoing', 'En continu')], ['date', L('On a date', 'À une date')]], F.endOn ? 'date' : 'ongoing')}
+    <div data-wrap="end"${F.endOn ? '' : ' hidden'}><label class="label" for="f-end">${L('Last day', 'Dernier jour')}</label><input id="f-end" class="input" type="date" min="${today}" value="${E(F.end)}" data-fid="f-end"><p class="err" id="e-end" hidden>${L('Pick the last day.', 'Choisis le dernier jour.')}</p></div>
+    <p class="help" data-endhelp>${F.endOn ? END_HELP : KEEP_GOING}</p>
     ${id ? `<div class="delzone" data-del>${delHtml(F)}</div>` : ''}
   </form>
-  <footer class="ffoot"><button type="submit" form="medform" class="btn btn--primary btn--block sq" data-save data-fid="save">${id ? 'Save changes' : 'Load it in'}</button></footer>
+  <footer class="ffoot"><button type="submit" form="medform" class="btn btn--primary btn--block sq" data-save data-fid="save">${id ? L('Save changes', 'Enregistrer') : L('Load it in', 'Charger la boule')}</button></footer>
 </div>`;
   const r = el.querySelector('.app'), form = r.querySelector('form');
   let session = null;   // the chip added by the current time-picker session
@@ -984,8 +1022,8 @@ function formPage(el, id, re) {
   const show = (s, on) => { const n = $(s); if (n) n.hidden = !on; };
   const refreshEvery = () => {
     $('[data-ev]').textContent = F.every.n;
-    const u = $('[data-unit]'); u.textContent = F.every.unit === 'h' ? (F.every.n === 1 ? 'hour' : 'hours') : 'min';
-    u.setAttribute('aria-label', `Switch unit, now ${F.every.unit === 'h' ? 'hours' : 'minutes'}`);
+    const u = $('[data-unit]'); u.textContent = unitBtn(F);
+    u.setAttribute('aria-label', unitAria(F));
     const bad = F.mode === 'every' && !intervalTimes(F).length, sum = $('[data-summary]');
     sum.textContent = summaryText(F); sum.classList.toggle('is-bad', bad);
     const save = $('[data-save]'); save.disabled = bad;
@@ -1009,10 +1047,10 @@ function formPage(el, id, re) {
   const refreshLims = () => {
     const ok = amtOk(F), mx = parseAmt(F.max), a = parseAmt(F.amt), sum = limSum(F);
     $('[data-limsum]').textContent = sum;
-    show('[data-limsum2]', F.mode === 'asneeded' && sum === 'None set');
+    show('[data-limsum2]', F.mode === 'asneeded' && sum === NONE_SET);
     const maxIn = $('#f-max');
     maxIn.disabled = !ok;
-    $('[data-limunit]').textContent = ok ? `${unitWord(F.unit)} in 24 h` : 'Pick an amount and unit first';
+    $('[data-limunit]').textContent = ok ? L(`${unitWord(F.unit)} in 24 h`, `${unitWord(F.unit)} en 24 h`) : L('Pick an amount and unit first', 'Choisis d’abord quantité et unité');
     show('#h-max', ok);
     if (!ok) { maxIn.classList.remove('is-bad'); show('#e-max', false); }
     show('#e-maxlow', ok && mx > 0 && a > 0 && mx < a - 1e-9);
@@ -1021,25 +1059,25 @@ function formPage(el, id, re) {
   const refreshFoot = () => {
     const btn = $('[data-save]'), note = $('#save-note');
     if (failing && !note) {
-      btn.insertAdjacentHTML('beforebegin', '<p class="ffoot__note" id="save-note"><span class="chk__ic" aria-hidden="true">!</span>These times break your limits. You can still save.</p>');
+      btn.insertAdjacentHTML('beforebegin', `<p class="ffoot__note" id="save-note"><span class="chk__ic" aria-hidden="true">!</span>${L('These times break your limits. You can still save.', 'Ces heures dépassent tes limites. Tu peux quand même enregistrer.')}</p>`);
       btn.setAttribute('aria-describedby', 'save-note');
     } else if (!failing && note) { note.remove(); btn.removeAttribute('aria-describedby'); }
-    btn.textContent = failing ? 'Save anyway' : id ? 'Save changes' : 'Load it in';
+    btn.textContent = failing ? L('Save anyway', 'Enregistrer quand même') : id ? L('Save changes', 'Enregistrer') : L('Load it in', 'Charger la boule');
   };
   const refreshChk = () => {
     const box = $('[data-chkbox]'), model = chkModel(F);
     failing = !!model;
     let html = '';
     if (FORM.chkOk && !model) {
-      html = `<div class="chk chk--ok" data-chk><div class="chk__hd"><span class="tag tag--ok stamp">SORTED</span><p class="chk__t">${E(FORM.chkOk)}</p></div>
-        <button type="button" class="ac sq" data-act="unfix" data-fid="unfix">Put my times back</button></div>`;
+      html = `<div class="chk chk--ok" data-chk><div class="chk__hd"><span class="tag tag--ok stamp">${L('SORTED', 'RÉGLÉ')}</span><p class="chk__t">${E(FORM.chkOk)}</p></div>
+        <button type="button" class="ac sq" data-act="unfix" data-fid="unfix">${L('Put my times back', 'Remettre mes heures')}</button></div>`;
     } else if (model) {
       FORM.chkOk = null;
       html = `<div class="chk" data-chk><div class="chk__hd"><span class="chk__ic" aria-hidden="true">!</span>
-          <div><p class="eyebrow eyebrow--red">Schedule check</p><p class="chk__t">These times break your limits.</p></div></div>
+          <div><p class="eyebrow eyebrow--red">${L('Schedule check', 'Vérif des horaires')}</p><p class="chk__t">${L('These times break your limits.', 'Ces heures dépassent tes limites.')}</p></div></div>
         <ul class="chk__facts">${model.lines.map(l => `<li>${l}</li>`).join('')}</ul>
-        ${model.sug ? `<div class="chk__fix"><button type="button" class="btn btn--sm btn--yellow sq" data-act="fixit" data-fid="fixit" aria-describedby="chk-sug">Fix it for me</button>
-          <p class="chk__sug" id="chk-sug">Makes it ${model.sug.join(', ')}</p></div>` : ''}</div>`;
+        ${model.sug ? `<div class="chk__fix"><button type="button" class="btn btn--sm btn--yellow sq" data-act="fixit" data-fid="fixit" aria-describedby="chk-sug">${L('Fix it for me', 'Arrange-moi ça')}</button>
+          <p class="chk__sug" id="chk-sug">${L('Makes it', 'Ça donne')} ${model.sug.join(', ')}</p></div>` : ''}</div>`;
     }
     if (box.dataset.html !== html) {
       const was = box.dataset.html;
@@ -1056,7 +1094,7 @@ function formPage(el, id, re) {
     if (!/^\d\d:\d\d$/.test(t)) return;
     if (session === t) return;
     if (session) F.times = F.times.filter(x => x !== session);
-    if (F.times.includes(t)) { session = null; renderChips(); ctx.toast(`${t} is already on the list`); return; }
+    if (F.times.includes(t)) { session = null; renderChips(); ctx.toast(L(`${t} is already on the list`, `${t} est déjà dans la liste`)); return; }
     F.times = [...F.times, t].sort(); session = t;
     renderChips(t); show('#e-times', false); edited();
   };
@@ -1068,11 +1106,11 @@ function formPage(el, id, re) {
     if (ev) {
       F.every = ev.every; F.from = ev.from; F.until = ev.until;
       $('#f-from').value = F.from; $('#f-until').value = F.until;
-      FORM.chkOk = `${sug.join(', ')}. All inside your limits.`;
+      FORM.chkOk = `${sug.join(', ')}. ${L('All inside your limits.', 'Tout rentre dans tes limites.')}`;
     } else {
       const switched = F.mode !== 'times';
       F.mode = 'times'; F.times = [...sug];
-      FORM.chkOk = `${switched ? `Switched to set times: ${sug.join(', ')}` : sug.join(', ')}. All inside your limits.`;
+      FORM.chkOk = `${switched ? `${L('Switched to set times:', 'Passé en heures fixes :')} ${sug.join(', ')}` : sug.join(', ')}. ${L('All inside your limits.', 'Tout rentre dans tes limites.')}`;
       renderChips(null, !rm());
     }
     showMode(); show('#e-times', false); refresh();
@@ -1110,7 +1148,7 @@ function formPage(el, id, re) {
       }
       if (name === 'ends') {
         F.endOn = v === 'date'; show('[data-wrap="end"]', F.endOn);
-        $('[data-endhelp]').textContent = F.endOn ? 'After the last day its calendar reminders stop and it graduates.' : 'Keeps going until you pause or remove it.';
+        $('[data-endhelp]').textContent = F.endOn ? END_HELP : KEEP_GOING;
       }
       return;
     }
@@ -1153,7 +1191,7 @@ function formPage(el, id, re) {
         F.apart = F.apart.filter(x => x.id !== rid); renderApart(); edited();
         const chipsLeft = r.querySelectorAll('[data-act="aprm"]');
         (chipsLeft[Math.min(i, chipsLeft.length - 1)] || $('#f-apmed') || $('[data-act="lims"]'))?.focus({ preventScroll: true });
-        say(`Rule removed: ${name}.`);
+        say(L(`Rule removed: ${name}.`, `Règle retirée : ${name}.`));
       };
       if (rm()) done(); else { t.classList.add('leaving'); setTimeout(done, 220); }
     } else if (act === 'apadd') {
@@ -1166,7 +1204,7 @@ function formPage(el, id, re) {
       F.apart = [...F.apart, { id: other.id, gap: pick.gap }]; F.apPick = { id: '', gap: 0 };
       renderApart(other.id); edited();
       ($('#f-apmed') || $(`[data-fid="aprm-${CSS.escape(other.id)}"]`))?.focus({ preventScroll: true });
-      say(`Added: keep ${core.gapText(pick.gap)} from ${other.name}.`);
+      say(L(`Added: keep ${core.gapText(pick.gap)} from ${other.name}.`, `Ajouté : ${core.gapText(pick.gap)} d’écart avec ${other.name}.`));
     }
     else if (act === 'fixit') fixIt();
     else if (act === 'unfix') unfix();
@@ -1174,7 +1212,7 @@ function formPage(el, id, re) {
     else if (act === 'keep') { FORM.confirmDel = false; $('[data-del]').innerHTML = delHtml(F); $('[data-act="askdel"]').focus(); }
     else if (act === 'dodel') {
       const name = med.name; FORM.key = ''; FORM.confirmDel = false;
-      core.removeMed(id); ctx.toast(`${name} is out of the machine.`); ctx.go('#/meds');
+      core.removeMed(id); ctx.toast(L(`${name} is out of the machine.`, `${name} est sorti de la machine.`)); ctx.go('#/meds');
     }
   });
   r.addEventListener('input', e => {
@@ -1231,21 +1269,21 @@ function formPage(el, id, re) {
       if (bad.includes('#f-max') && !F.limsOpen) setLimsOpen(true);
       const first = $(bad[0]); first?.scrollIntoView({ block: 'center', behavior: rm() ? 'auto' : 'smooth' });
       if (first?.matches('input, select')) first.focus({ preventScroll: true });
-      ctx.toast('A couple of things are missing.');
+      ctx.toast(L('A couple of things are missing.', 'Il manque deux ou trois trucs.'));
       return;
     }
     const data = formData(F), stillFailing = !!chkModel(F);
     core.upsertMed(data, id || undefined);
     FORM.key = '';
-    const cal = ctx.calState() === 'stale' ? ' Your calendar needs the new file.' : '';
-    ctx.toast(stillFailing ? `Saved. Your limits still say no to these times.${cal}` : id ? `Changes saved.${cal}` : `${data.name} is loaded in.${cal}`);
+    const cal = ctx.calState() === 'stale' ? CAL_STALE : '';
+    ctx.toast(stillFailing ? L('Saved. Your limits still say no to these times.', 'Enregistré. Tes limites disent toujours non à ces heures.') + cal : id ? L('Changes saved.', 'Modifications enregistrées.') + cal : L(`${data.name} is loaded in.`, `${data.name} est dans la machine.`) + cal);
     ctx.go(FORM.returnTo);
   });
 }
 function delHtml(F) {
-  if (!FORM.confirmDel) return `<button type="button" class="btn btn--danger-outline btn--block sq" style="font:700 16px var(--font-body);min-height:50px" data-act="askdel" data-fid="askdel">Delete this medication</button>`;
-  return `<div class="confirm" role="alert"><p>Delete ${E(F.name || 'this medication')}? Its past doses leave Stats too.</p>
-    <div class="btn-row"><button type="button" class="btn btn--sm btn--ghost sq" data-act="keep" data-fid="keep">Keep it</button><button type="button" class="btn btn--sm btn--danger sq" data-act="dodel" data-fid="dodel">Delete</button></div></div>`;
+  if (!FORM.confirmDel) return `<button type="button" class="btn btn--danger-outline btn--block sq" style="font:700 16px var(--font-body);min-height:50px" data-act="askdel" data-fid="askdel">${L('Delete this medication', 'Supprimer ce médicament')}</button>`;
+  return `<div class="confirm" role="alert"><p>${L(`Delete ${E(F.name || 'this medication')}? Its past doses leave Stats too.`, `Supprimer ${E(F.name || 'ce médicament')} ? Ses prises passées quittent aussi les Stats.`)}</p>
+    <div class="btn-row"><button type="button" class="btn btn--sm btn--ghost sq" data-act="keep" data-fid="keep">${L('Keep it', 'Le garder')}</button><button type="button" class="btn btn--sm btn--danger sq" data-act="dodel" data-fid="dodel">${L('Delete', 'Supprimer')}</button></div></div>`;
 }
 
 // =====================================================================
@@ -1260,34 +1298,34 @@ const pageMeds = page('meds', (el, arg, re) => {
   const card = (m, i) => {
     const conf = MEDS.confirm === m.id;
     const lines = [
-      [core.doseText(m), m.form].filter(Boolean).join(' - '),
-      m.mode === 'asneeded' ? 'As needed' : core.scheduleText(m) + (m.days.length === 7 ? '' : ` - ${core.daysText(m.days)}`),
+      [core.doseText(m), core.formLabel(m.form)].filter(Boolean).join(' - '),
+      m.mode === 'asneeded' ? L('As needed', 'Au besoin') : core.scheduleText(m) + (m.days.length === 7 ? '' : ` - ${core.daysText(m.days)}`),
       limText(m) ? { lim: limText(m) } : '',
       m.note,
-      m.end ? `Last day ${fmtDate(m.end)}` : 'Ongoing'
+      m.end ? `${L('Last day', 'Dernier jour :')} ${fmtDate(m.end)}` : L('Ongoing', 'En continu')
     ].filter(Boolean);
     return `<article class="card mcard${re ? '' : ' rise'}" data-med="${E(m.id)}"${re ? '' : ` style="animation-delay:${Math.min(i, 10) * 60}ms"`}>
       <div class="mcard__top"><span class="gumball mball${m.paused ? ' gumball--napping' : ''}" aria-hidden="true" style="--c:${E(m.color)}">${m.paused ? 'zz' : ''}</span>
-        <div class="mcard__body"><div class="mcard__name"><h2>${E(m.name)}</h2><span class="tag ${m.paused ? 'tag--later' : 'tag--ok'}">${m.paused ? 'NAPPING' : 'ACTIVE'}</span></div>
+        <div class="mcard__body"><div class="mcard__name"><h2>${E(m.name)}</h2><span class="tag ${m.paused ? 'tag--later' : 'tag--ok'}">${m.paused ? L('NAPPING', 'EN PAUSE') : L('ACTIVE', 'ACTIF')}</span></div>
         ${lines.map(l => l.lim ? `<p class="mcard__line mcard__lim">${SHIELD}${E(l.lim)}</p>` : `<p class="mcard__line">${E(l)}</p>`).join('')}</div></div>
-      ${conf ? `<div class="confirm" role="alert"><p>Say goodbye to ${E(m.name)}? Its past doses leave Stats too.</p>
-          <div class="btn-row"><button class="ac sq" data-act="keep" data-id="${E(m.id)}" data-fid="keep-${E(m.id)}">Keep it</button><button class="ac sq" style="background:var(--red-deep);color:#fff" data-act="remove" data-id="${E(m.id)}" data-fid="rm-${E(m.id)}">Remove</button></div></div>`
-        : `<div class="mcard__acts"><a class="ac sq" href="#/edit/${encodeURIComponent(m.id)}" aria-label="Edit ${E(m.name)}" data-fid="edit-${E(m.id)}">Edit</a>
-          <button class="ac sq" data-act="nap" data-id="${E(m.id)}" data-fid="nap-${E(m.id)}" aria-label="${m.paused ? 'Resume' : 'Pause'} ${E(m.name)}">${m.paused ? 'Wake up' : 'Nap'}</button><span class="sp"></span>
-          <button class="ac ac--danger sq" data-act="ask" data-id="${E(m.id)}" data-fid="ask-${E(m.id)}" aria-label="Remove ${E(m.name)}">Remove</button></div>`}
+      ${conf ? `<div class="confirm" role="alert"><p>${L(`Say goodbye to ${E(m.name)}? Its past doses leave Stats too.`, `Dire au revoir à ${E(m.name)} ? Ses prises passées quittent aussi les Stats.`)}</p>
+          <div class="btn-row"><button class="ac sq" data-act="keep" data-id="${E(m.id)}" data-fid="keep-${E(m.id)}">${L('Keep it', 'Le garder')}</button><button class="ac sq" style="background:var(--red-deep);color:#fff" data-act="remove" data-id="${E(m.id)}" data-fid="rm-${E(m.id)}">${L('Remove', 'Retirer')}</button></div></div>`
+        : `<div class="mcard__acts"><a class="ac sq" href="#/edit/${encodeURIComponent(m.id)}" aria-label="${L('Edit', 'Modifier')} ${E(m.name)}" data-fid="edit-${E(m.id)}">${L('Edit', 'Modifier')}</a>
+          <button class="ac sq" data-act="nap" data-id="${E(m.id)}" data-fid="nap-${E(m.id)}" aria-label="${m.paused ? L('Resume', 'Réactiver') : L('Pause', 'Mettre en pause')} ${E(m.name)}">${m.paused ? L('Wake up', 'Réactiver') : L('Nap', 'Pause')}</button><span class="sp"></span>
+          <button class="ac ac--danger sq" data-act="ask" data-id="${E(m.id)}" data-fid="ask-${E(m.id)}" aria-label="${L('Remove', 'Retirer')} ${E(m.name)}">${L('Remove', 'Retirer')}</button></div>`}
     </article>`;
   };
   const gradCard = m => `<div class="grad" data-med="${E(m.id)}"><div class="grad__row">
       <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="22" r="15" fill="${E(m.color)}" stroke="#1D2340" stroke-width="3"/><path d="M6 12l14-7 14 7-14 7z" fill="#1D2340"/><path d="M30 13v8" stroke="#1D2340" stroke-width="2.5" stroke-linecap="round"/></svg>
-      <div style="flex:1;min-width:0"><div class="grad__name">${E(m.name)}</div><div class="mcard__line">Finished ${fmtDate(m.end)}</div></div>
-      ${MEDS.confirm === m.id ? '' : `<button class="iconbtn sq" data-act="ask" data-id="${E(m.id)}" data-fid="ask-${E(m.id)}" aria-label="Clear ${E(m.name)} from graduated">${I.trash}</button>`}</div>
-      ${MEDS.confirm === m.id ? `<div class="confirm" role="alert"><p>Clear ${E(m.name)}? Its past doses leave Stats too.</p><div class="btn-row"><button class="ac sq" data-act="keep" data-id="${E(m.id)}" data-fid="keep-${E(m.id)}">Keep it</button><button class="ac sq" style="background:var(--red-deep);color:#fff" data-act="remove" data-id="${E(m.id)}" data-fid="rm-${E(m.id)}">Clear</button></div></div>` : ''}</div>`;
+      <div style="flex:1;min-width:0"><div class="grad__name">${E(m.name)}</div><div class="mcard__line">${L('Finished', 'Terminé le')} ${fmtDate(m.end)}</div></div>
+      ${MEDS.confirm === m.id ? '' : `<button class="iconbtn sq" data-act="ask" data-id="${E(m.id)}" data-fid="ask-${E(m.id)}" aria-label="${E(L(`Clear ${m.name} from graduated`, `Retirer ${m.name} des diplômés`))}">${I.trash}</button>`}</div>
+      ${MEDS.confirm === m.id ? `<div class="confirm" role="alert"><p>${L(`Clear ${E(m.name)}? Its past doses leave Stats too.`, `Effacer ${E(m.name)} ? Ses prises passées quittent aussi les Stats.`)}</p><div class="btn-row"><button class="ac sq" data-act="keep" data-id="${E(m.id)}" data-fid="keep-${E(m.id)}">${L('Keep it', 'Le garder')}</button><button class="ac sq" style="background:var(--red-deep);color:#fff" data-act="remove" data-id="${E(m.id)}" data-fid="rm-${E(m.id)}">${L('Clear', 'Effacer')}</button></div></div>` : ''}</div>`;
   el.innerHTML = `<div class="app">
     <div class="pg${re ? '' : ' enter'}" data-scroll>
-      <header class="mhd"><h1 class="title">My meds</h1><p class="eyebrow" style="margin-top:2px">${act.length - nap} IN THE MACHINE - ${nap} NAPPING</p></header>
-      ${act.length ? act.map(card).join('') : `<div class="card emptycard${re ? '' : ' rise'}"><h2>No flavours yet.</h2><p>Every medication gets its own gumball colour. Add one and it shows up here.</p></div>`}
-      <a class="addcard sq" href="#/add">${I.plus}Add a flavour</a>
-      ${grad.length ? `<h2 class="eyebrow" style="margin-top:26px">GRADUATED</h2>${grad.map(gradCard).join('')}<p class="small" style="margin-top:8px">Finished courses graduate here. They still count in Stats until you clear them.</p>` : ''}
+      <header class="mhd"><h1 class="title">${L('My meds', 'Mes médicaments')}</h1><p class="eyebrow" style="margin-top:2px">${L(`${act.length - nap} IN THE MACHINE - ${nap} NAPPING`, `${act.length - nap} DANS LA MACHINE - ${nap} EN PAUSE`)}</p></header>
+      ${act.length ? act.map(card).join('') : `<div class="card emptycard${re ? '' : ' rise'}"><h2>${L('No flavours yet.', 'Aucun parfum pour l’instant.')}</h2><p>${L('Every medication gets its own gumball colour. Add one and it shows up here.', 'Chaque médicament a sa couleur de boule. Ajoutes-en un et il apparaît ici.')}</p></div>`}
+      <a class="addcard sq" href="#/add">${I.plus}${L('Add a flavour', 'Ajouter un parfum')}</a>
+      ${grad.length ? `<h2 class="eyebrow" style="margin-top:26px">${L('GRADUATED', 'DIPLÔMÉS')}</h2>${grad.map(gradCard).join('')}<p class="small" style="margin-top:8px">${L('Finished courses graduate here. They still count in Stats until you clear them.', 'Les traitements terminés décrochent leur diplôme ici. Ils comptent dans les Stats jusqu’à ce que tu les effaces.')}</p>` : ''}
     </div>${nav('meds')}</div>`;
   const r = el.querySelector('.app');
   placePill(r, 'meds', !re);
@@ -1297,14 +1335,14 @@ const pageMeds = page('meds', (el, arg, re) => {
     const redraw = focusSel => { ctx.go('#/meds'); if (focusSel) el.querySelector(focusSel)?.focus(); };
     if (t.dataset.act === 'nap') {
       core.setPaused(id, !m.paused);
-      const cal = ctx.calState() === 'stale' ? ' Your calendar needs the new file.' : '';
-      ctx.toast(m.paused ? `${m.name} is napping.${cal}` : `${m.name} is back in the machine.${cal}`);
+      const cal = ctx.calState() === 'stale' ? CAL_STALE : '';
+      ctx.toast(m.paused ? L(`${m.name} is napping.`, `${m.name} est en pause.`) + cal : L(`${m.name} is back in the machine.`, `${m.name} est de retour dans la machine.`) + cal);
     } else if (t.dataset.act === 'ask') { MEDS.confirm = id; redraw(`[data-fid="keep-${CSS.escape(id)}"]`); }
     else if (t.dataset.act === 'keep') { MEDS.confirm = null; redraw(`[data-fid="ask-${CSS.escape(id)}"]`); }
     else if (t.dataset.act === 'remove') {
       MEDS.confirm = null;
       const cardEl = t.closest('[data-med]');
-      const done = () => { core.removeMed(id); ctx.toast(`${m.name} is out of the machine.`); };
+      const done = () => { core.removeMed(id); ctx.toast(L(`${m.name} is out of the machine.`, `${m.name} est sorti de la machine.`)); };
       if (rm() || !cardEl) return done();
       const h = cardEl.offsetHeight;
       cardEl.animate([{ height: h + 'px', opacity: 1 }, { height: '0px', opacity: 0, marginTop: '0px', paddingTop: '0px', paddingBottom: '0px', borderWidth: '0px', transform: 'scale(.92)' }],
@@ -1342,14 +1380,14 @@ const pageStats = page('stats', (el, arg, re) => {
     if (wk) {
       bars = R.rows.map((r, j) => {
         const isToday = j === R.rows.length - 1, sched = isToday ? todayAll : r.total;
-        return { label: r.date.toLocaleDateString('en-GB', { weekday: 'narrow' }), full: r.date.toLocaleDateString('en-GB', { weekday: 'long' }), taken: r.taken, total: r.total, sched, isToday };
+        return { label: r.date.toLocaleDateString(locale(), { weekday: 'narrow' }), full: cap(r.date.toLocaleDateString(locale(), { weekday: 'long' })), taken: r.taken, total: r.total, sched, isToday };
       });
     } else {
       bars = [0, 1, 2, 3].map(w => {
         const rows = R.rows.slice(w * 7, w * 7 + 7), isToday = w === 3;
         const taken = rows.reduce((a, r) => a + r.taken, 0), total = rows.reduce((a, r) => a + r.total, 0);
-        const label = rows[0].date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-        return { label, full: `Week of ${label}`, taken, total, sched: total + (isToday ? todayAll - rows[6].total : 0), isToday };
+        const label = rows[0].date.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+        return { label, full: L(`Week of ${label}`, `Semaine du ${label}`), taken, total, sched: total + (isToday ? todayAll - rows[6].total : 0), isToday };
       });
     }
     const rate = R.rate === null ? null : Math.round(R.rate * 100);
@@ -1358,35 +1396,36 @@ const pageStats = page('stats', (el, arg, re) => {
     const i = wk ? 0 : 1;
     el.innerHTML = `<div class="app"><div class="pg${anim === 'intro' ? ' enter' : ''}" data-scroll>
       <h1 class="title" style="margin:0 2px">Stats</h1>
-      <div class="seg" role="group" aria-label="Period" data-seg="period" style="--n:2;--i:${fromI ?? i};margin-top:12px"><span class="seg__thumb" aria-hidden="true"></span>
-        <button type="button" data-v="7" data-fid="p7" aria-pressed="${wk}">Last 7 days</button><button type="button" data-v="28" data-fid="p28" aria-pressed="${!wk}">Last 4 weeks</button></div>
+      <div class="seg" role="group" aria-label="${L('Period', 'Période')}" data-seg="period" style="--n:2;--i:${fromI ?? i};margin-top:12px"><span class="seg__thumb" aria-hidden="true"></span>
+        <button type="button" data-v="7" data-fid="p7" aria-pressed="${wk}">${L('Last 7 days', '7 derniers jours')}</button><button type="button" data-v="28" data-fid="p28" aria-pressed="${!wk}">${L('Last 4 weeks', '4 dernières semaines')}</button></div>
       <div class="stat-cards">
-        <div class="card card--yellow${anim ? ' rise' : ''}"><p class="eyebrow" style="color:var(--ink)">GULP RATE</p>
+        <div class="card card--yellow${anim ? ' rise' : ''}"><p class="eyebrow" style="color:var(--ink)">${L('GULP RATE', 'TAUX DE GLOUPS')}</p>
           <p class="bignum${anim ? ' numpop' : ''}" data-rate>${rate === null ? '--' : (anim && !rm() ? '0%' : rate + '%')}</p>
-          <p class="cap">${R.total ? `${R.taken} of ${R.total} due doses gulped` : 'No doses due yet.'}</p></div>
-        <div class="card card--navy${anim ? ' rise' : ''}" style="animation-delay:60ms"><p class="eyebrow" style="color:var(--ink-on-dark)">STREAK</p>
-          <p class="streak"><span class="bignum${anim ? ' numpop' : ''}">${st}</span><span style="font-weight:700;font-size:15px">${st === 1 ? 'day' : 'days'}</span></p>
-          <p class="cap" style="color:var(--ink-on-dark);font-weight:500">Best so far: ${best}</p></div>
+          <p class="cap">${R.total ? L(`${R.taken} of ${R.total} due doses gulped`, `${R.taken} prises avalées sur ${R.total} prévues`) : L('No doses due yet.', 'Aucune prise prévue pour l’instant.')}</p></div>
+        <div class="card card--navy${anim ? ' rise' : ''}" style="animation-delay:60ms"><p class="eyebrow" style="color:var(--ink-on-dark)">${L('STREAK', 'SÉRIE')}</p>
+          <p class="streak"><span class="bignum${anim ? ' numpop' : ''}">${st}</span><span style="font-weight:700;font-size:15px">${st === 1 || (FR && st === 0) ? L('day', 'jour') : L('days', 'jours')}</span></p>
+          <p class="cap" style="color:var(--ink-on-dark);font-weight:500">${L('Best so far:', 'Record :')} ${best}</p></div>
       </div>
-      <section class="card chart${anim ? ' rise grow-in' : ''}" style="animation-delay:120ms" aria-label="${wk ? 'Daily' : 'Weekly'} doses chart">
-        <div class="chart__hd"><h2>${wk ? 'Gumballs per day' : 'Gumballs per week'}</h2><span class="small">taken of due</span></div>
+      <section class="card chart${anim ? ' rise grow-in' : ''}" style="animation-delay:120ms" aria-label="${wk ? L('Daily doses chart', 'Graphique des prises par jour') : L('Weekly doses chart', 'Graphique des prises par semaine')}">
+        <div class="chart__hd"><h2>${wk ? L('Gumballs per day', 'Boules par jour') : L('Gumballs per week', 'Boules par semaine')}</h2><span class="small">${L('taken of due', 'prises sur prévues')}</span></div>
         <div class="bars${wk ? '' : ' bars--4'}">${bars.map((b, j) => {
           const future = b.isToday && b.total === 0 && b.sched > 0, none = !b.sched;
           const v = b.total ? b.taken / b.total : 0, full = b.total && b.taken === b.total;
-          const tip = `${b.full}: ${none ? 'no doses' : future ? 'still to come' : `${b.taken} of ${b.total} taken${b.isToday ? ', today so far' : ''}`}`;
+          const tip = L(`${b.full}: ${none ? 'no doses' : future ? 'still to come' : `${b.taken} of ${b.total} taken${b.isToday ? ', today so far' : ''}`}`,
+            `${b.full} : ${none ? 'aucune prise' : future ? 'à venir' : `${b.taken} sur ${b.total} prises${b.isToday ? ', aujourd’hui pour l’instant' : ''}`}`);
           return `<div class="bar" role="img" aria-label="${E(tip)}"><div class="track${future ? ' track--future' : ''}${none ? ' track--none' : ''}">${v > 0 ? `<div class="fill ${full ? 'fill--full' : 'fill--part'}" style="--v:${v};animation-delay:${j * 70}ms"></div>` : ''}</div>
             <span class="bar__lbl${b.isToday ? ' is-today' : ''}" aria-hidden="true">${E(b.label)}</span><span class="bar__frac" aria-hidden="true">${none || future ? '-' : `${b.taken}/${b.total}`}</span></div>`;
         }).join('')}</div>
-        <div class="legend"><span><i style="background:var(--red)"></i>All gulped</span><span><i style="background:var(--g-tangerine)"></i>Some missed</span><span><i style="border-style:dashed;border-color:var(--future)"></i>Still to come</span></div>
+        <div class="legend"><span><i style="background:var(--red)"></i>${L('All gulped', 'Tout avalé')}</span><span><i style="background:var(--g-tangerine)"></i>${L('Some missed', 'Quelques oublis')}</span><span><i style="border-style:dashed;border-color:var(--future)"></i>${L('Still to come', 'À venir')}</span></div>
       </section>
-      <section class="card flav${anim ? ' rise grow-in' : ''}" style="animation-delay:180ms"><h2>By flavour</h2>
-        ${per.length ? per.map((p, j) => { const v = p.total ? p.taken / p.total : 0; return `<div class="frow" role="img" aria-label="${E(`${p.med.name}: ${p.taken} of ${p.total} taken`)}">
+      <section class="card flav${anim ? ' rise grow-in' : ''}" style="animation-delay:180ms"><h2>${L('By flavour', 'Par parfum')}</h2>
+        ${per.length ? per.map((p, j) => { const v = p.total ? p.taken / p.total : 0; return `<div class="frow" role="img" aria-label="${E(L(`${p.med.name}: ${p.taken} of ${p.total} taken`, `${p.med.name} : ${p.taken} sur ${p.total} prises`))}">
           <div class="frow__top" aria-hidden="true"><span class="gumball dot" style="--c:${E(p.med.color)}"></span><span class="frow__name">${E(p.med.name)}</span><span class="frow__frac">${p.taken}/${p.total}</span></div>
           <div class="htrack" aria-hidden="true">${v > 0 ? `<div class="hfill${v < 1 ? ' hfill--part' : ''}" style="--v:${v};background:${E(p.med.color)};animation-delay:${300 + j * 80}ms"></div>` : ''}</div></div>`; }).join('')
-          : '<p class="help" style="padding-bottom:10px">Nothing counted yet. Doses show up here once they are due.</p>'}
+          : `<p class="help" style="padding-bottom:10px">${L('Nothing counted yet. Doses show up here once they are due.', 'Rien de compté pour l’instant. Les prises arrivent ici une fois leur heure passée.')}</p>`}
       </section>
-      ${core.S.meds.some(m => m.mode === 'asneeded') ? `<p class="fine">As-needed meds aren't scored. They have no schedule to keep.</p>` : ''}
-      <p class="fine">Counted on this phone only. Nobody else sees your score.</p>
+      ${core.S.meds.some(m => m.mode === 'asneeded') ? `<p class="fine">${L("As-needed meds aren't scored. They have no schedule to keep.", 'Les médicaments au besoin ne sont pas notés : ils n’ont pas d’horaire à tenir.')}</p>` : ''}
+      <p class="fine">${L('Counted on this phone only. Nobody else sees your score.', 'Compté sur ce téléphone uniquement. Personne d’autre ne voit ton score.')}</p>
     </div>${nav('stats')}</div>`;
     const r = el.querySelector('.app');
     placePill(r, 'stats', anim === 'intro');
@@ -1408,54 +1447,69 @@ const pageStats = page('stats', (el, arg, re) => {
 // =====================================================================
 const SET = { howOpen: false, calOpen: false, confirm: null, file: null };
 // The calendar: state tag, what it means, the button that matches it.
-const CAL_TAG = { ok: '<span class="tag tag--ok">UP TO DATE</span>', stale: '<span class="tag tag--hold">NEEDS UPDATING</span>', none: '<span class="tag tag--missed">NOT ADDED</span>', empty: '<span class="tag tag--later">NOTHING YET</span>' };
+const CAL_TAG = { ok: `<span class="tag tag--ok">${L('UP TO DATE', 'À JOUR')}</span>`, stale: `<span class="tag tag--hold">${L('NEEDS UPDATING', 'À METTRE À JOUR')}</span>`, none: `<span class="tag tag--missed">${L('NOT ADDED', 'PAS AJOUTÉ')}</span>`, empty: `<span class="tag tag--later">${L('NOTHING YET', 'RIEN ENCORE')}</span>` };
 // Notifications: web push from the Pillbell server, shown by the service worker even when the phone is locked.
-const PUSH_TAG = { on: '<span class="tag tag--ok">ON</span>', error: '<span class="tag tag--hold">CHECK</span>', denied: '<span class="tag tag--missed">BLOCKED</span>' };
+const PUSH_TAG = { on: `<span class="tag tag--ok">${L('ON', 'ACTIVÉES')}</span>`, error: `<span class="tag tag--hold">${L('CHECK', 'À VÉRIFIER')}</span>`, denied: `<span class="tag tag--missed">${L('BLOCKED', 'BLOQUÉES')}</span>` };
 function pushCardHtml() {
   const p = ctx.push.status(), on = p.state === 'on' || p.state === 'error', can = ['off', 'on', 'error', 'busy'].includes(p.state);
   return `<div class="card scard pushcard"><div class="srow"><span class="ic">${I.bell}</span><div class="srow__body">
       <div class="pushrow"><h3 id="push-h">Notifications ${PUSH_TAG[p.state] || ''}</h3>
         ${can ? `<button type="button" class="switch" role="switch" aria-checked="${on}" aria-labelledby="push-h" data-act="push" data-fid="push"${p.state === 'busy' ? ' disabled' : ''}><span></span></button>` : ''}</div>
       <p role="status">${E(p.line)}</p>
-      ${on ? `<button class="btn btn--sm btn--ghost sq" style="margin-top:10px" data-act="pushtest" data-fid="pushtest">${I.bell}Send a test</button>` : ''}
+      ${on ? `<button class="btn btn--sm btn--ghost sq" style="margin-top:10px" data-act="pushtest" data-fid="pushtest">${I.bell}${L('Send a test', 'Envoyer un test')}</button>` : ''}
     </div></div></div>`;
 }
 function calCardHtml() {
   const st = core.calendarState();
-  const txt = {
+  const txt = L({
     none: 'Your calendar rings even when your phone is locked, so every scheduled dose goes in as an event. Pillbell keeps track of what you took.',
     stale: 'Your meds changed since you added the file. Delete the Pillbell calendar, then add the new file.',
     ok: 'Your calendar has every scheduled dose and rings even when your phone is locked. Pillbell keeps track of what you took.',
     empty: 'Add a medication with set times and it can go in your calendar, which rings even when your phone is locked.'
-  }[st];
+  }, {
+    none: 'Ton calendrier sonne même téléphone verrouillé : chaque prise prévue y entre comme un événement. Pillbell garde la trace de ce que tu as pris.',
+    stale: 'Tes médicaments ont changé depuis que tu as ajouté le fichier. Supprime le calendrier Pillbell, puis ajoute le nouveau fichier.',
+    ok: 'Ton calendrier a chaque prise prévue et sonne même téléphone verrouillé. Pillbell garde la trace de ce que tu as pris.',
+    empty: 'Ajoute un médicament à heures fixes et il pourra aller dans ton calendrier, qui sonne même téléphone verrouillé.'
+  })[st];
   const btn = st === 'empty' ? ''
-    : `<button class="btn btn--sm ${st === 'ok' ? 'btn--ghost' : 'btn--yellow'} sq" style="margin-top:10px" data-act="ics" data-fid="ics">${I.cal}${st === 'stale' ? 'Get the new file' : st === 'ok' ? 'Download the file again' : 'Add to calendar'}</button>`;
+    : `<button class="btn btn--sm ${st === 'ok' ? 'btn--ghost' : 'btn--yellow'} sq" style="margin-top:10px" data-act="ics" data-fid="ics">${I.cal}${st === 'stale' ? L('Get the new file', 'Récupérer le nouveau fichier') : st === 'ok' ? L('Download the file again', 'Retélécharger le fichier') : L('Add to calendar', 'Ajouter au calendrier')}</button>`;
   return `<div class="card scard"><div class="srow"><span class="ic">${I.cal}</span><div class="srow__body">
-      <h3>${ctx.push.isOn() ? `Or use your phone's calendar ${st === 'ok' || st === 'stale' ? CAL_TAG[st] : ''}` : `Your phone's calendar ${CAL_TAG[st]}`}</h3>
+      <h3>${ctx.push.isOn() ? `${L("Or use your phone's calendar", 'Ou le calendrier du téléphone')} ${st === 'ok' || st === 'stale' ? CAL_TAG[st] : ''}` : `${L("Your phone's calendar", 'Le calendrier du téléphone')} ${CAL_TAG[st]}`}</h3>
       <p>${txt}</p>${btn}
-      <p class="calnote">As-needed meds aren't in the calendar. Log them in Pillbell, On the side on Today.</p>
-      <details class="caldet" data-caldet${SET.calOpen ? ' open' : ''}><summary data-fid="caldet">Keep it in its own calendar<svg class="lims__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <p class="calnote">${L("As-needed meds aren't in the calendar. Log them in Pillbell, On the side on Today.", 'Les médicaments au besoin ne vont pas dans le calendrier. Note-les dans Pillbell, En extra sur Aujourd’hui.')}</p>
+      <details class="caldet" data-caldet${SET.calOpen ? ' open' : ''}><summary data-fid="caldet">${L('Keep it in its own calendar', 'Le garder dans son propre calendrier')}<svg class="lims__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
         <div class="caldet__body">
-          <p>Every event is labelled Pillbell, so one search finds them all.</p>
-          <h4>iPhone</h4><p>In Calendar, tap Calendars, Add Calendar, name it Pillbell. Open the file, tap Add All and choose Pillbell. To remove everything, delete that calendar.</p>
-          <h4>Android</h4><p>On calendar.google.com: Settings, Add calendar, Create new calendar named Pillbell. Then Import &amp; export, pick the file and choose Pillbell. Set that calendar's default notification to 0 minutes so each dose alerts you. To remove everything, delete that calendar.</p>
-          <p class="caldet__tip">Changed your meds? Delete the Pillbell calendar and import the new file.</p>
+          <p>${L('Every event is labelled Pillbell, so one search finds them all.', 'Chaque événement porte le nom Pillbell : une seule recherche les retrouve tous.')}</p>
+          <h4>iPhone</h4><p>${L('In Calendar, tap Calendars, Add Calendar, name it Pillbell. Open the file, tap Add All and choose Pillbell. To remove everything, delete that calendar.',
+            'Dans Calendrier, touche Calendriers, puis Ajouter un calendrier, et nomme-le Pillbell. Ouvre le fichier, touche Tout ajouter et choisis Pillbell. Pour tout retirer, supprime ce calendrier.')}</p>
+          <h4>Android</h4><p>${L("On calendar.google.com: Settings, Add calendar, Create new calendar named Pillbell. Then Import &amp; export, pick the file and choose Pillbell. Set that calendar's default notification to 0 minutes so each dose alerts you. To remove everything, delete that calendar.",
+            'Dans Google Agenda (calendar.google.com) : Paramètres, Ajouter un agenda, Créer un agenda nommé Pillbell. Puis Importer et exporter, choisis le fichier et l’agenda Pillbell. Règle la notification par défaut de cet agenda sur 0 minute pour que chaque prise te prévienne. Pour tout retirer, supprime cet agenda.')}</p>
+          <p class="caldet__tip">${L('Changed your meds? Delete the Pillbell calendar and import the new file.', 'Médicaments modifiés ? Supprime le calendrier Pillbell et importe le nouveau fichier.')}</p>
         </div></details></div></div></div>`;
 }
 function installRowHtml() {
   const installed = ctx.standalone() || !!ui.installed;
   let body;
-  if (ctx.standalone()) body = `<p>Pillbell is on your home screen. Nice.</p>`;
+  if (ctx.standalone()) body = `<p>${L('Pillbell is on your home screen. Nice.', 'Pillbell est sur ton écran d’accueil. Top.')}</p>`;
   else {
     const steps = ctx.isIOS
-      ? `<li>In Safari, tap the Share button.</li><li>Choose "Add to Home Screen", then Add.</li><li>Open Pillbell from the new icon.</li>`
-      : `<li><b>iPhone, Safari:</b> tap Share, then "Add to Home Screen".</li><li><b>Android, Chrome:</b> tap the menu, then "Install app".</li><li>Open Pillbell from the new icon.</li>`;
-    body = `<p>One tap from your home screen, full screen, like a real app. Handy when it's time to log a dose.</p>
-      <div class="btn-row">${ctx.canInstall() ? `<button class="btn btn--sm btn--yellow sq" data-act="install" data-fid="install">Install Pillbell</button>` : ''}
-      <button class="btn btn--sm btn--ghost sq" data-act="how" data-fid="how" aria-expanded="${SET.howOpen}">${SET.howOpen ? 'Hide the steps' : installed ? 'Show the steps again' : 'Show me how'}</button></div>
-      ${SET.howOpen ? `<ol class="steps">${steps}</ol>${installed ? '' : `<button class="btn btn--sm btn--yellow sq" style="margin-top:8px" data-act="didit" data-fid="didit">I've done it</button>`}` : ''}`;
+      ? L(`<li>In Safari, tap the Share button.</li><li>Choose "Add to Home Screen", then Add.</li><li>Open Pillbell from the new icon.</li>`,
+        `<li>Dans Safari, touche le bouton Partager.</li><li>Choisis « Sur l’écran d’accueil », puis Ajouter.</li><li>Ouvre Pillbell depuis la nouvelle icône.</li>`)
+      : L(`<li><b>iPhone, Safari:</b> tap Share, then "Add to Home Screen".</li><li><b>Android, Chrome:</b> tap the menu, then "Install app".</li><li>Open Pillbell from the new icon.</li>`,
+        `<li><b>iPhone, Safari :</b> touche Partager, puis « Sur l’écran d’accueil ».</li><li><b>Android, Chrome :</b> touche le menu, puis « Installer l’application ».</li><li>Ouvre Pillbell depuis la nouvelle icône.</li>`);
+    body = `<p>${L("One tap from your home screen, full screen, like a real app. Handy when it's time to log a dose.", 'À un toucher de ton écran d’accueil, en plein écran, comme une vraie appli. Pratique quand c’est l’heure de noter une prise.')}</p>
+      <div class="btn-row">${ctx.canInstall() ? `<button class="btn btn--sm btn--yellow sq" data-act="install" data-fid="install">${L('Install Pillbell', 'Installer Pillbell')}</button>` : ''}
+      <button class="btn btn--sm btn--ghost sq" data-act="how" data-fid="how" aria-expanded="${SET.howOpen}">${SET.howOpen ? L('Hide the steps', 'Masquer les étapes') : installed ? L('Show the steps again', 'Revoir les étapes') : L('Show me how', 'Montre-moi')}</button></div>
+      ${SET.howOpen ? `<ol class="steps">${steps}</ol>${installed ? '' : `<button class="btn btn--sm btn--yellow sq" style="margin-top:8px" data-act="didit" data-fid="didit">${L("I've done it", 'C’est fait')}</button>`}` : ''}`;
   }
-  return `<div class="srow"><span class="ic">${I.phone}</span><div class="srow__body"><h3>Put Pillbell on your home screen${installed ? '<span class="tag tag--ok stamp">DONE</span>' : ''}</h3>${body}</div></div>`;
+  return `<div class="srow"><span class="ic">${I.phone}</span><div class="srow__body"><h3>${L('Put Pillbell on your home screen', 'Mets Pillbell sur ton écran d’accueil')}${installed ? `<span class="tag tag--ok stamp">${L('DONE', 'FAIT')}</span>` : ''}</h3>${body}</div></div>`;
+}
+// Language: chips like the other choices; picking one saves and reloads the app.
+function langRowHtml() {
+  const cur = core.S.settings.lang || 'auto';
+  return `<div class="srow"><span class="ic">${I.globe}</span><div class="srow__body"><h3 id="lang-h">${L('Language', 'Langue')}</h3>
+    <div class="chips gapchips langchips" role="radiogroup" aria-labelledby="lang-h">${LANGS.map(([id, label]) => `<label class="chip"><input class="sr-only" type="radio" name="lang" value="${id}" data-fid="lang-${id}"${id === cur ? ' checked' : ''}>${E(label())}</label>`).join('')}</div></div></div>`;
 }
 async function setupAction(act, t, redraw) {
   if (act === 'install') { await ctx.install(); redraw(); }
@@ -1473,36 +1527,40 @@ const pageSettings = page('settings', (el, arg, re) => {
     const S = core.S.settings, theme = ctx.THEMES.find(t => t.id === S.theme) || ctx.THEMES[0];
     const conf = SET.confirm;
     el.innerHTML = `<div class="app"><div class="pg${intro ? ' enter' : ''}" data-scroll>
-      <h1 class="title" style="margin:0 2px">Settings</h1>
-      <h2 class="eyebrow sec">REMINDERS</h2>
+      <h1 class="title" style="margin:0 2px">${L('Settings', 'Réglages')}</h1>
+      <h2 class="eyebrow sec">${L('REMINDERS', 'RAPPELS')}</h2>
       ${pushCardHtml()}
       ${calCardHtml()}
-      <h2 class="eyebrow sec">ON YOUR PHONE</h2>
+      <h2 class="eyebrow sec">${L('ON YOUR PHONE', 'SUR TON TÉLÉPHONE')}</h2>
       <div class="card scard">${installRowHtml()}</div>
-      <h2 class="eyebrow sec">YOUR DATA</h2>
+      <h2 class="eyebrow sec">${L('YOUR DATA', 'TES DONNÉES')}</h2>
       <div class="card scard">
-        <div class="srow"><span class="ic">${I.down}</span><div class="srow__body"><h3>Save a backup file</h3><p>Keep it somewhere safe, or move it to a new phone.</p>
-          <button class="btn btn--sm btn--ghost sq" style="margin-top:8px" data-act="export" data-fid="export">Save backup</button></div></div>
-        <div class="srow"><span class="ic">${I.up}</span><div class="srow__body"><h3>Restore a backup file</h3><p>Replaces the meds and history on this phone.</p>
-          ${conf === 'import' && SET.file ? `<div class="confirm" role="alert"><p>Replace ${plural(core.S.meds.length, 'medication')} and all history on this phone with "${E(SET.file.name)}"? This can't be undone.</p>
-            <div class="btn-row"><button class="btn btn--sm btn--ghost sq" data-act="cancel" data-fid="keepmine">Keep mine</button><button class="btn btn--sm btn--danger sq" data-act="doimport" data-fid="doimport">Replace</button></div></div>`
-            : `<button class="btn btn--sm btn--ghost sq" style="margin-top:8px" data-act="import" data-fid="import">Restore backup</button>`}
+        <div class="srow"><span class="ic">${I.down}</span><div class="srow__body"><h3>${L('Save a backup file', 'Enregistrer une sauvegarde')}</h3><p>${L('Keep it somewhere safe, or move it to a new phone.', 'Garde-la en lieu sûr, ou passe-la sur un nouveau téléphone.')}</p>
+          <button class="btn btn--sm btn--ghost sq" style="margin-top:8px" data-act="export" data-fid="export">${L('Save backup', 'Sauvegarder')}</button></div></div>
+        <div class="srow"><span class="ic">${I.up}</span><div class="srow__body"><h3>${L('Restore a backup file', 'Restaurer une sauvegarde')}</h3><p>${L('Replaces the meds and history on this phone.', 'Remplace les médicaments et l’historique de ce téléphone.')}</p>
+          ${conf === 'import' && SET.file ? `<div class="confirm" role="alert"><p>${L(`Replace ${plural(core.S.meds.length, 'medication')} and all history on this phone with "${E(SET.file.name)}"? This can't be undone.`, `Remplacer ${plural(core.S.meds.length, 'médicament', 'médicaments')} et tout l’historique de ce téléphone par « ${E(SET.file.name)} » ? Pas de retour en arrière possible.`)}</p>
+            <div class="btn-row"><button class="btn btn--sm btn--ghost sq" data-act="cancel" data-fid="keepmine">${L('Keep mine', 'Garder les miens')}</button><button class="btn btn--sm btn--danger sq" data-act="doimport" data-fid="doimport">${L('Replace', 'Remplacer')}</button></div></div>`
+            : `<button class="btn btn--sm btn--ghost sq" style="margin-top:8px" data-act="import" data-fid="import">${L('Restore backup', 'Restaurer')}</button>`}
           <input type="file" accept="application/json,.json" data-file hidden></div></div>
-        <div class="srow"><span class="ic">${I.trash}</span><div class="srow__body"><h3>Erase everything</h3><p>Removes every medication, the history and these settings from this phone.</p>
-          ${conf === 'wipe' ? `<div class="confirm" role="alert"><p>Erase everything Pillbell knows? This can't be undone. Save a backup first if you might want it back.</p>
-            <div class="btn-row"><button class="btn btn--sm btn--ghost sq" data-act="cancel" data-fid="keepall">Keep it all</button><button class="btn btn--sm btn--danger sq" data-act="dowipe" data-fid="dowipe">Erase</button></div></div>`
-            : `<button class="btn btn--sm btn--danger-outline sq" style="margin-top:8px" data-act="wipe" data-fid="wipe">Erase everything</button>`}</div></div>
+        <div class="srow"><span class="ic">${I.trash}</span><div class="srow__body"><h3>${L('Erase everything', 'Tout effacer')}</h3><p>${L('Removes every medication, the history and these settings from this phone.', 'Retire tous les médicaments, l’historique et ces réglages de ce téléphone.')}</p>
+          ${conf === 'wipe' ? `<div class="confirm" role="alert"><p>${L("Erase everything Pillbell knows? This can't be undone. Save a backup first if you might want it back.", 'Effacer tout ce que Pillbell sait ? Pas de retour en arrière possible. Fais d’abord une sauvegarde si tu risques d’en avoir besoin.')}</p>
+            <div class="btn-row"><button class="btn btn--sm btn--ghost sq" data-act="cancel" data-fid="keepall">${L('Keep it all', 'Tout garder')}</button><button class="btn btn--sm btn--danger sq" data-act="dowipe" data-fid="dowipe">${L('Erase', 'Effacer')}</button></div></div>`
+            : `<button class="btn btn--sm btn--danger-outline sq" style="margin-top:8px" data-act="wipe" data-fid="wipe">${L('Erase everything', 'Tout effacer')}</button>`}</div></div>
       </div>
-      <h2 class="eyebrow sec">LOOK</h2>
-      <div class="card scard"><a class="linkrow" href="#/themes" data-fid="themes">${I.balls}<div class="srow__body"><h3>Theme</h3><p>${E(theme.name)}. Pick the look you like.</p></div><span class="tag tag--navy">IN USE</span>${I.chev}</a></div>
-      <div class="privacy">${I.lock}<div><b>Everything stays on this phone.</b><span>${ctx.push.isOn() ? 'No account, no tracking. For notifications, only your dose times go to the Pillbell server.' : 'No account, no cloud, no tracking.'}</span></div></div>
-      <p class="fine">Pillbell keeps track, it isn't medical advice. Follow your prescriber's instructions.</p>
+      <h2 class="eyebrow sec">${L('LOOK', 'APPARENCE')}</h2>
+      <div class="card scard"><a class="linkrow" href="#/themes" data-fid="themes">${I.balls}<div class="srow__body"><h3>${L('Theme', 'Thème')}</h3><p>${E(theme.name)}. ${L('Pick the look you like.', 'Choisis le look qui te plaît.')}</p></div><span class="tag tag--navy">${L('IN USE', 'ACTIF')}</span>${I.chev}</a>
+        ${langRowHtml()}</div>
+      ${privacyHtml()}
+      <p class="fine">${L("Pillbell keeps track, it isn't medical advice. Follow your prescriber's instructions.", 'Pillbell tient les comptes, rien de plus : Pillbell n’est pas un avis médical. Suis les consignes de ton prescripteur.')}</p>
     </div>${nav('settings')}</div>`;
     const r = el.querySelector('.app');
     placePill(r, 'settings', intro);
     if (focusFid) r.querySelector(`[data-fid="${focusFid}"]`)?.focus({ preventScroll: true });
     const cd = r.querySelector('[data-caldet]');
     cd.addEventListener('toggle', () => { SET.calOpen = cd.open; });
+    r.addEventListener('change', e => {
+      if (e.target.name === 'lang' && e.target.value !== (core.S.settings.lang || 'auto')) ctx.setLang(e.target.value);
+    });
     r.querySelector('[data-file]').addEventListener('change', e => {
       const f = e.target.files[0]; if (!f) return;
       SET.file = f; SET.confirm = 'import'; draw(false, 'keepmine');
@@ -1514,10 +1572,10 @@ const pageSettings = page('settings', (el, arg, re) => {
       if (act === 'push') ctx.toast(await (ctx.push.isOn() ? ctx.push.disable() : ctx.push.enable()));
       else if (act === 'pushtest') ctx.toast(await ctx.push.test());
       else if (act === 'ics') {
-        if (core.exportIcs()) { SET.calOpen = true; ctx.toast('Open the file and add it to a calendar named Pillbell. Steps below.'); }   // saves: the card redraws
-        else ctx.toast('Nothing to put in a calendar yet.');
+        if (core.exportIcs()) { SET.calOpen = true; ctx.toast(L('Open the file and add it to a calendar named Pillbell. Steps below.', 'Ouvre le fichier et ajoute-le à un calendrier nommé Pillbell. Les étapes sont juste en dessous.')); }   // saves: the card redraws
+        else ctx.toast(L('Nothing to put in a calendar yet.', 'Rien à mettre dans un calendrier pour l’instant.'));
       }
-      else if (act === 'export') { core.exportBackup(); ctx.toast('Backup saved to your downloads.'); }
+      else if (act === 'export') { core.exportBackup(); ctx.toast(L('Backup saved to your downloads.', 'Sauvegarde enregistrée dans tes téléchargements.')); }
       else if (act === 'import') { const f = r.querySelector('[data-file]'); f.value = ''; f.click(); }
       else if (act === 'cancel') { const was = SET.confirm; SET.confirm = null; SET.file = null; draw(false, was === 'wipe' ? 'wipe' : 'import'); }
       else if (act === 'doimport') {
@@ -1525,11 +1583,11 @@ const pageSettings = page('settings', (el, arg, re) => {
         try {
           await core.importBackup(f);
           core.setSetting('onboarded', true);
-          ctx.toast(`Backup restored: ${plural(core.S.meds.length, 'medication')}.`);
+          ctx.toast(L(`Backup restored: ${plural(core.S.meds.length, 'medication')}.`, `Sauvegarde restaurée : ${plural(core.S.meds.length, 'médicament', 'médicaments')}.`));
           if (core.S.settings.theme !== 'gumball') ctx.setTheme(core.S.settings.theme);
-        } catch (err) { ctx.toast("That file isn't a Pillbell backup."); draw(false, 'import'); }
+        } catch (err) { ctx.toast(L("That file isn't a Pillbell backup.", 'Ce fichier n’est pas une sauvegarde Pillbell.')); draw(false, 'import'); }
       } else if (act === 'wipe') { SET.confirm = 'wipe'; draw(false, 'keepall'); }
-      else if (act === 'dowipe') { SET.confirm = null; ui = {}; saveUi(); core.wipe(); ctx.toast('Everything erased. Fresh machine.'); ctx.go('#/welcome'); }
+      else if (act === 'dowipe') { SET.confirm = null; ui = {}; saveUi(); core.wipe(); ctx.toast(L('Everything erased. Fresh machine.', 'Tout est effacé. Machine toute neuve.')); ctx.go('#/welcome'); }
     });
   }
   draw(!re);
@@ -1539,34 +1597,39 @@ const pageSettings = page('settings', (el, arg, re) => {
 // First run: notifications when this phone can have them, the calendar file when it can't.
 function welcomeRemindHtml() {
   const p = ctx.push.status();
-  if (p.state === 'unsupported') return `<div class="srow"><span class="ic">${I.cal}</span><div class="srow__body"><h3>Your calendar does the reminding</h3>
-    <p>It rings even when your phone is locked. Load your meds, then tap Add to calendar on Today and every scheduled dose goes in.</p></div></div>`;
+  if (p.state === 'unsupported') return `<div class="srow"><span class="ic">${I.cal}</span><div class="srow__body"><h3>${L('Your calendar does the reminding', 'Ton calendrier fait les rappels')}</h3>
+    <p>${L('It rings even when your phone is locked. Load your meds, then tap Add to calendar on Today and every scheduled dose goes in.', 'Il sonne même téléphone verrouillé. Charge tes médicaments, puis touche Ajouter au calendrier sur Aujourd’hui : chaque prise prévue y entre.')}</p></div></div>`;
   const on = p.state === 'on';
-  return `<div class="srow"><span class="ic">${I.bell}</span><div class="srow__body"><h3>Pillbell taps you on the shoulder${on ? '<span class="tag tag--ok stamp">ON</span>' : ''}</h3>
-    <p>${on ? 'Each dose pops up when it is due, even when your phone is locked. Tap Gulped it right from the notification.'
-      : p.state === 'off' || p.state === 'busy' ? 'Turn on notifications and each dose pops up when it is due, even when your phone is locked. Only the times go to the Pillbell server.'
+  return `<div class="srow"><span class="ic">${I.bell}</span><div class="srow__body"><h3>${L('Pillbell taps you on the shoulder', 'Pillbell te tape sur l’épaule')}${on ? `<span class="tag tag--ok stamp">${L('ON', 'ACTIVÉES')}</span>` : ''}</h3>
+    <p>${on ? L('Each dose pops up when it is due, even when your phone is locked. Tap Gulped it right from the notification.', 'Chaque prise s’affiche à son heure, même téléphone verrouillé. Touche Avalé directement dans la notification.')
+      : p.state === 'off' || p.state === 'busy' ? L('Turn on notifications and each dose pops up when it is due, even when your phone is locked. Only the times go to the Pillbell server.', 'Active les notifications et chaque prise s’affiche à son heure, même téléphone verrouillé. Seules les heures vont au serveur Pillbell.')
       : E(p.line)}</p>
-    ${p.state === 'off' || p.state === 'busy' || p.state === 'error' ? `<button class="btn btn--sm btn--yellow sq" style="margin-top:10px" data-act="wpush" data-fid="wpush"${p.state === 'busy' ? ' disabled' : ''}>${I.bell}Turn on notifications</button>` : ''}
-    ${on ? '' : '<p class="calnote">Rather not? Your phone\'s calendar can ring instead: Add to calendar on Today.</p>'}</div></div>`;
+    ${p.state === 'off' || p.state === 'busy' || p.state === 'error' ? `<button class="btn btn--sm btn--yellow sq" style="margin-top:10px" data-act="wpush" data-fid="wpush"${p.state === 'busy' ? ' disabled' : ''}>${I.bell}${L('Turn on notifications', 'Activer les notifications')}</button>` : ''}
+    ${on ? '' : `<p class="calnote">${L("Rather not? Your phone's calendar can ring instead: Add to calendar on Today.", 'Pas envie ? Le calendrier de ton téléphone peut sonner à la place : Ajouter au calendrier sur Aujourd’hui.')}</p>`}</div></div>`;
+}
+function privacyHtml() {
+  return `<div class="privacy">${I.lock}<div><b>${L('Everything stays on this phone.', 'Tout reste sur ce téléphone.')}</b><span>${ctx.push.isOn()
+    ? L('No account, no tracking. For notifications, only your dose times go to the Pillbell server.', 'Pas de compte, pas de pistage. Pour les notifications, seules tes heures de prise vont au serveur Pillbell.')
+    : L('No account, no cloud, no tracking.', 'Pas de compte, pas de cloud, pas de pistage.')}</span></div></div>`;
 }
 const pageWelcome = page('welcome', (el, arg, re) => {
   let alive = true;
   function draw(intro, focusFid) {
     if (!alive) return;
     el.innerHTML = `<div class="app"><div class="pg${intro ? ' enter' : ''}" data-scroll>
-      <h1 class="title" style="margin:0 2px">Quick setup</h1>
-      <p class="sub">How the machine works, in three gumballs.</p>
+      <h1 class="title" style="margin:0 2px">${L('Quick setup', 'Mise en route')}</h1>
+      <p class="sub">${L('How the machine works, in three gumballs.', 'Comment marche la machine, en trois boules.')}</p>
       <div class="card scard">
         ${welcomeRemindHtml()}
-        <div class="srow"><span class="ic">${I.tick}</span><div class="srow__body"><h3>Pillbell keeps track</h3>
-          <p>Tap a dose when it's down the hatch. Pillbell checks your limits first, and as-needed meds live On the side.</p></div></div>
+        <div class="srow"><span class="ic">${I.tick}</span><div class="srow__body"><h3>${L('Pillbell keeps track', 'Pillbell tient les comptes')}</h3>
+          <p>${L("Tap a dose when it's down the hatch. Pillbell checks your limits first, and as-needed meds live On the side.", 'Touche une prise une fois avalée. Pillbell vérifie d’abord tes limites, et les médicaments au besoin vivent En extra.')}</p></div></div>
         ${installRowHtml()}
       </div>
-      <div class="privacy">${I.lock}<div><b>Everything stays on this phone.</b><span>${ctx.push.isOn() ? 'No account, no tracking. For notifications, only your dose times go to the Pillbell server.' : 'No account, no cloud, no tracking.'}</span></div></div>
-      <p class="fine">Pillbell keeps track, it isn't medical advice.</p>
+      ${privacyHtml()}
+      <p class="fine">${L("Pillbell keeps track, it isn't medical advice.", 'Pillbell tient les comptes. Pillbell n’est pas un avis médical.')}</p>
     </div>
-    <footer class="wfoot"><button class="btn btn--primary btn--block sq" data-act="first" data-fid="first">Load your first gumball</button>
-      <button class="skip" data-act="skip" data-fid="skip">Skip for now</button></footer></div>`;
+    <footer class="wfoot"><button class="btn btn--primary btn--block sq" data-act="first" data-fid="first">${L('Load your first gumball', 'Charge ta première boule')}</button>
+      <button class="skip" data-act="skip" data-fid="skip">${L('Skip for now', 'Plus tard')}</button></footer></div>`;
     const r = el.querySelector('.app');
     if (focusFid) r.querySelector(`[data-fid="${focusFid}"]`)?.focus({ preventScroll: true });
     r.addEventListener('click', async e => {
@@ -1587,17 +1650,17 @@ const pageWelcome = page('welcome', (el, arg, re) => {
 const pageThemes = page('themes', (el, arg, re) => {
   const cur = core.S.settings.theme;
   el.innerHTML = `<div class="app"><div class="pg${re ? '' : ' enter'}" data-scroll>
-    <div class="backhd"><a class="xbtn sq" href="#/settings" aria-label="Back to Settings" data-fid="back">${I.back}</a><h1 class="title">Themes</h1></div>
-    <p class="sub" style="margin-top:10px">Same pills, same schedule, a different look. Your data stays as it is.</p>
+    <div class="backhd"><a class="xbtn sq" href="#/settings" aria-label="${L('Back to Settings', 'Retour aux Réglages')}" data-fid="back">${I.back}</a><h1 class="title">${L('Themes', 'Thèmes')}</h1></div>
+    <p class="sub" style="margin-top:10px">${L('Same pills, same schedule, a different look. Your data stays as it is.', 'Mêmes pilules, mêmes horaires, autre look. Tes données ne bougent pas.')}</p>
     ${ctx.THEMES.map((t, i) => {
       const sw = t.swatch || [], on = t.id === cur || (!ctx.THEMES.some(x => x.id === cur && x.ready) && i === 0);
       return `<article class="card tcard${t.ready ? '' : ' is-soon'}${re ? '' : ' rise'}" style="animation-delay:${i * 60}ms"${on ? ' aria-current="true"' : ''}>
         <div class="tprev" aria-hidden="true" style="background:${E(sw[0] || '#fff')}"><i class="t1" style="background:${E(sw[1] || '#1D2340')}"></i><i class="t2" style="background:${E(sw[2] || '#E63B2E')}"></i>
           <i class="t3" style="background:${E(sw[3] || '#F2B84B')}"></i><i class="t4" style="background:${E(sw[4] || '#7CCBFF')}"></i><i class="t5" style="background:${E(sw[1] || '#1D2340')}"></i></div>
         <div class="tcard__body"><h2>${E(t.name)}</h2><p>${E(t.tagline || '')}</p>
-          ${on ? '<span class="tag tag--navy">IN USE</span>' : t.ready
-            ? `<button class="btn btn--sm btn--yellow sq" data-act="wear" data-id="${E(t.id)}" data-fid="wear-${E(t.id)}">Wear this one</button>`
-            : `<button class="btn btn--sm btn--ghost" disabled aria-disabled="true">Coming soon</button>`}</div>
+          ${on ? `<span class="tag tag--navy">${L('IN USE', 'ACTIF')}</span>` : t.ready
+            ? `<button class="btn btn--sm btn--yellow sq" data-act="wear" data-id="${E(t.id)}" data-fid="wear-${E(t.id)}">${L('Wear this one', 'Porter celui-ci')}</button>`
+            : `<button class="btn btn--sm btn--ghost" disabled aria-disabled="true">${L('Coming soon', 'Bientôt')}</button>`}</div>
       </article>`;
     }).join('')}
   </div>${nav('settings')}</div>`;
@@ -1606,7 +1669,7 @@ const pageThemes = page('themes', (el, arg, re) => {
   r.addEventListener('click', e => {
     const t = e.target.closest('[data-act="wear"]'); if (!t) return;
     ctx.setTheme(t.dataset.id);
-    ctx.toast('New look on.');
+    ctx.toast(L('New look on.', 'Nouveau look enfilé.'));
   });
 });
 

@@ -571,3 +571,10 @@ html[data-theme="sunarc"] .switch:focus-visible{outline:3px solid var(--ink);out
 .setup__push{display:inline-flex;align-items:center;gap:6px;margin-top:10px;box-shadow:none;border:var(--line) solid var(--ink)}
 .setup__push svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .srow p.setup__alt{margin-top:8px;font-size:12px;color:var(--ink-3)}
+/* Settings: the language picker card, under the theme row */
+.langc{margin-top:10px}
+/* French runs longer: nav labels share the bar by their own width, the sheet header gets room to wrap */
+html[lang="fr"] .nv{padding-left:2px;padding-right:2px}
+html[lang="fr"] .nv a{flex:1 1 auto;max-width:none;font-size:11px}
+html[lang="fr"] .fhd{padding-top:calc(var(--sat) + 8px);padding-bottom:4px}
+html[lang="fr"] .fhd .title{font-size:22px}

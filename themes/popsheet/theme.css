@@ -498,6 +498,8 @@ html[data-theme="popsheet"] #toast.show{animation:toastUp .3s var(--ease-soft) b
 .lookrow b{display:block;font-size:16px}
 .lookrow span.sm{font-size:14px;color:var(--mist)}
 .lookrow > svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.langcard{margin-top:12px}
+.langcard .chips{margin-top:10px}
 .privacy{margin-top:22px;display:flex;gap:12px;align-items:center;padding:14px;border-radius:20px;background:var(--foil-2);color:var(--navy)}
 .privacy svg{width:28px;height:28px;flex:none;fill:none;stroke:currentColor;stroke-width:2}
 .privacy p{font-size:15px;font-weight:600;line-height:1.35}

@@ -573,3 +573,16 @@ html[data-theme="strike"] #toast[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){.switch,.switch span{transition:none}}
 .wpush{margin:8px 0 2px}
 .srow p.wnote{margin-top:8px!important;padding-top:6px;border-top:1px dashed var(--dash);font-size:13px;color:var(--dim)}
+
+/* Language picker (Settings > Look): a segmented control like the form's, full width under its label */
+.langrow{padding-bottom:12px}
+.langrow .srow__body{flex-basis:100%}
+.seg--lang{flex:1 1 100%;margin-top:2px}
+.seg--lang button{font-size:14px;line-height:1.05}
+.langrow + .linkrow{border-top:1px dashed var(--dash)}
+/* French: the sheet's fact labels (ÉCART, ESPACER) are longer than MAX/GAP */
+html[lang="fr"] .whoa__facts b{width:74px;letter-spacing:.1em}
+/* French: AUJOURD’HUI / MES MÉDOCS / RÉGLAGES are longer than the English tab labels; tabs size to their label */
+html[lang="fr"] .nv a{width:auto;min-width:min(68px,20%);max-width:26%;padding:0 6px;letter-spacing:.04em}
+@media (max-width:389px){ html[lang="fr"] .nv a{padding:0 4px;font-size:11px;letter-spacing:.02em} }
+@media (max-width:359px){ html[lang="fr"] .nv a{padding:0 3px;font-size:10.5px;letter-spacing:0} }

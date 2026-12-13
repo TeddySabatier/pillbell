@@ -11,6 +11,7 @@
 //   PORT                         default 8787; it only listens on 127.0.0.1, nginx does HTTPS in front
 //   DATA_FILE                    default ./data/devices.json
 //   ALLOWED_ORIGINS              default https://teddysabatier.github.io (comma-separated)
+//   MAX_DEVICES                  default 200; new devices beyond it get 503
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';

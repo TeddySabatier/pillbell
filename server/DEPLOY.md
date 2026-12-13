@@ -185,15 +185,19 @@ curl -s https://push.coupabois.fr/health; echo                         # everyth
 ## Day to day
 
 ```sh
-journalctl -u pillbell-push -f                  # live log: subscribed / pushed 201 / gone 410 / push failed ...
+journalctl -u pillbell-push -f                  # live log: subscribed / updated / snooze / pushed 201 / gone 410 / push failed ...
 sudo git -C /opt/pillbell pull && sudo systemctl restart pillbell-push   # update to the latest server code
 sudo cat /var/lib/pillbell-push/devices.json    # what the server knows (no medication names in there)
 ```
 
 What the log lines mean:
 
+- `subscribed abc123 Europe/Paris 3 slots fcm.googleapis.com`: a new device (`updated ...` when it sends its
+  times again, `unsubscribed abc123` when it turns notifications off).
+- `snooze abc123 2026-...`: one extra push asked for (a Snooze tap, or *Send a test*).
 - `pushed abc123 201`: the push service accepted the push.
 - `gone abc123 410`: that browser dropped the subscription; the device was forgotten.
-- `push failed abc123 403`: the keys don't match the subscription (were the keys regenerated? the app
-  re-subscribes when it sees a new public key).
+- `push failed abc123 403`: the keys don't match the subscription (were the keys regenerated? the app then
+  says notifications stopped; turning them off and on in Settings subscribes again with the new key).
 - `push failed ... 429`: too many pushes; the push service is rate limiting.
+- `push error abc123 timeout`: the push service did not answer within 15 s.

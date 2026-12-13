@@ -2,7 +2,7 @@
 // (localStorage only exists in pages; a service worker woken by a push cannot see it.)
 //
 // Keys used by Pillbell:
-//   state   copy of the app's data (meds, log, extra), written on every save by the page
+//   state   copy of the app's data (meds, log, extra, lang), written on every save by the page
 //   inbox   doses the service worker logged from a notification, waiting for the page to apply them
 //   push    { id, api } so the service worker can call /snooze
 //   snooze  { doseKey: until } doses snoozed from a notification

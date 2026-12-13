@@ -7,10 +7,13 @@
 //        the browser registers with its push service (Google, Apple, Mozilla) and returns a
 //        subscription: an endpoint URL that reaches this phone, tied to that key
 //   4. POST /subscribe { id, subscription, tz, slots }
-// After that, whenever the schedule changes, step 4 runs again with the new slots.
-// The server only ever learns dose times and the time zone; names and doses stay here.
+// After that, whenever the schedule changes (and at least daily when the app is opened), step 4 runs
+// again with the new slots. A new server key needs a tap to subscribe again.
+// The server only ever learns the dose times (days, end date), the time zone and the subscription;
+// names and doses stay here.
 import * as core from './core.js';
 import * as idb from './idb.js';
+import { L } from './i18n.js';
 
 // localStorage 'pillbell.api' points a development copy at a local server (node server/server.mjs).
 export const API = localStorage.getItem('pillbell.api') || 'https://push.coupabois.fr';
@@ -33,16 +36,16 @@ const sigOf = () => JSON.stringify([tz(), slots()]);
 
 // For the Settings card. state: unsupported | install | denied | off | on | busy | error
 export function status() {
-  if (busy) return { state: 'busy', line: 'One moment…' };
+  if (busy) return { state: 'busy', line: L('One moment…', 'Un instant…') };
   if (!supported()) {
-    if (isIOS && !standalone()) return { state: 'install', line: 'On iPhone, notifications need Pillbell on your Home Screen (iOS 16.4 or later). Add it, open it from the icon, then turn this on.' };
-    return { state: 'unsupported', line: "This browser can't show notifications from Pillbell. Use the calendar below instead." };
+    if (isIOS && !standalone()) return { state: 'install', line: L('On iPhone, notifications need Pillbell on your Home Screen (iOS 16.4 or later). Add it, open it from the icon, then turn this on.', 'Sur iPhone, les notifications demandent Pillbell sur l’écran d’accueil (iOS 16.4 ou plus). Ajoute-le, ouvre-le depuis l’icône, puis active ceci.') };
+    return { state: 'unsupported', line: L("This browser can't show notifications from Pillbell. Use the calendar below instead.", 'Ce navigateur ne peut pas afficher les notifications de Pillbell. Utilise plutôt le calendrier ci-dessous.') };
   }
-  if (Notification.permission === 'denied') return { state: 'denied', line: 'Notifications are blocked for Pillbell. Allow them in your phone or browser settings, then turn this on.' };
-  if (!P.on) return { state: 'off', line: 'Off. Turn it on and your phone shows each dose when it is due, even when locked.' };
+  if (Notification.permission === 'denied') return { state: 'denied', line: L('Notifications are blocked for Pillbell. Allow them in your phone or browser settings, then turn this on.', 'Les notifications sont bloquées pour Pillbell. Autorise-les dans les réglages du téléphone ou du navigateur, puis active ceci.') };
+  if (!P.on) return { state: 'off', line: L('Off. Turn it on and your phone shows each dose when it is due, even when locked.', 'Désactivées. Active-les et ton téléphone affiche chaque prise à l’heure, même verrouillé.') };
   if (P.err) return { state: 'error', line: P.err };
   const n = slots().length;
-  return { state: 'on', line: n ? `On. Your phone is notified at ${n === 1 ? 'one dose time' : `${n} dose times`}. Only the times go to the notification server, never what you take.` : 'On. Add a medication with set times and its doses will show up here.' };
+  return { state: 'on', line: n ? L(`On. Your phone is notified at ${n === 1 ? 'one dose time' : `${n} dose times`}. Only the times go to the notification server, never what you take.`, `Activées. Ton téléphone est prévenu à ${n === 1 ? 'une heure de prise' : `${n} heures de prise`}. Seules les heures vont au serveur de notifications, jamais ce que tu prends.`) : L('On. Add a medication with set times and its doses will show up here.', 'Activées. Ajoute un médicament avec des heures fixes et ses prises s’afficheront ici.') };
 }
 
 async function api(path, body) {
@@ -84,13 +87,13 @@ export async function enable() {
   busy = true; listeners.forEach(f => f());
   try {
     const perm = await Notification.requestPermission();
-    if (perm !== 'granted') { busy = false; write({ on: false }); return 'Pillbell needs permission to show notifications.'; }
+    if (perm !== 'granted') { busy = false; write({ on: false }); return L('Pillbell needs permission to show notifications.', 'Pillbell a besoin de ton autorisation pour afficher des notifications.'); }
     await send(await subscription(true));
     busy = false; write({});
-    return 'Notifications are on.';
+    return L('Notifications are on.', 'Notifications activées.');
   } catch (e) {
     busy = false; write({ on: false, err: '' });
-    return `Couldn't turn notifications on (${e.message}). Check your connection and try again.`;
+    return L(`Couldn't turn notifications on (${e.message}). Check your connection and try again.`, `Impossible d’activer les notifications (${e.message}). Vérifie ta connexion et réessaie.`);
   }
 }
 export async function disable() {
@@ -100,18 +103,18 @@ export async function disable() {
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     await sub?.unsubscribe();
   } finally { busy = false; write({ on: false, sig: '', err: '' }); }
-  return 'Notifications are off.';
+  return L('Notifications are off.', 'Notifications désactivées.');
 }
 // Asks the server for one push at the next minute. With nothing due, the worker says it works.
 export async function test() {
-  if (!P.on) return 'Turn notifications on first.';
+  if (!P.on) return L('Turn notifications on first.', 'Active d’abord les notifications.');
   try {
     await idb.set('test', Date.now() + 3 * 60e3);
     await api('/snooze', { id: P.id, at: Date.now() });
-    return 'Test sent. It arrives within a minute: lock your phone and wait.';
+    return L('Test sent. It arrives within a minute: lock your phone and wait.', 'Test envoyé. Il arrive en moins d’une minute : verrouille ton téléphone et attends.');
   } catch (e) {
     if (/unknown id/.test(e.message)) { write({ sig: '' }); sync(); }
-    return `Couldn't send a test (${e.message}).`;
+    return L(`Couldn't send a test (${e.message}).`, `Impossible d’envoyer le test (${e.message}).`);
   }
 }
 
@@ -126,7 +129,7 @@ async function doSync() {
   if (P.sig === sigOf() && Date.now() - (P.at || 0) < 864e5) return;
   try {
     const sub = await subscription(false);
-    if (!sub) { write({ err: 'Notifications stopped on this phone. Turn them off and on again.' }); return; }
+    if (!sub) { write({ err: L('Notifications stopped on this phone. Turn them off and on again.', 'Les notifications se sont arrêtées sur ce téléphone. Désactive-les puis réactive-les.') }); return; }
     await send(sub);
   } catch (e) { /* offline or server down: try again on the next change or start */ }
 }
@@ -156,14 +159,25 @@ export async function drain() {
   if (changed) core.save();
 }
 
+// The browser can renew the subscription on its own (the worker tells the server); keep flush()'s copy
+// current too, or a later flush would put the dead endpoint back on the server.
+async function refreshSub() {
+  if (!P.on || !supported()) return;
+  try {
+    const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (s && s.endpoint !== P.sub?.endpoint) write({ sub: s.toJSON() });
+  } catch (e) { /* keep the old copy */ }
+}
+
 export function start() {
   core.mirror();
   drain();
+  refreshSub();
   core.onChange(() => sync());
   navigator.serviceWorker?.addEventListener('message', e => { if (e.data === 'pillbell-sync') drain(); });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) flush();
-    else { drain(); sync(); }
+    else { drain(); refreshSub(); sync(); }
   });
   addEventListener('pagehide', flush);
   addEventListener('online', () => sync());

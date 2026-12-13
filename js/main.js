@@ -1,6 +1,10 @@
-// App shell: picks the theme, routes between pages, keeps the Today page's clock fresh.
+// App shell: picks the theme, routes between pages, keeps the Today page's clock fresh. Also sets the
+// page language, registers the service worker, starts notifications (push.js) and sends a first launch
+// to the welcome page.
 import * as core from './core.js';
 import { THEMES, themeById } from './themes.js';
+
+document.documentElement.lang = core.lang;
 import * as push from './push.js';
 
 const $ = s => document.querySelector(s);
@@ -27,7 +31,9 @@ const ctx = {
   get route() { return route; },
   canInstall: () => !!installEvt,
   install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); },
-  setTheme: async id => { core.setSetting('theme', id); await loadTheme(); render(); }
+  setTheme: async id => { core.setSetting('theme', id); await loadTheme(); render(); },
+  // 'auto' | 'en' | 'fr'. Texts are picked at start-up, so a change reloads the page.
+  setLang: id => { core.setSetting('lang', id); location.reload(); }
 };
 
 // ---------- routing ----------
@@ -72,7 +78,7 @@ core.onChange(() => { if (LIVE.has(app.dataset.page)) render(); });
 push.onStatus(() => { if (['settings', 'welcome'].includes(app.dataset.page)) render(); });
 
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (LIVE.has(app.dataset.page)) render(); });
-window.addEventListener('appinstalled', () => { installEvt = null; toast('Pillbell is on your home screen'); });
+window.addEventListener('appinstalled', () => { installEvt = null; toast(core.L('Pillbell is on your home screen', 'Pillbell est sur ton écran d’accueil')); });
 
 // ---------- start ----------
 (async function start() {

@@ -1,8 +1,8 @@
 # Pillbell push server
 
 A web app cannot ring on a locked phone: its JavaScript is frozen. The only thing that wakes it is a
-**push message**, and push messages come from a server. This folder is that server: about 250 lines of
-Node with no dependencies (only `node:crypto`, `node:https`, `node:http`, `node:fs`).
+**push message**, and push messages come from a server. This folder is that server: about 300 lines of
+Node 18+ with no dependencies (only `node:crypto`, `node:https`, `node:http`, `node:fs`, `node:path`).
 
 To install it on the droplet, see [DEPLOY.md](DEPLOY.md).
 
@@ -11,9 +11,9 @@ To install it on the droplet, see [DEPLOY.md](DEPLOY.md).
 | Who | What it does |
 |---|---|
 | **The app** (github.io) | Asks permission, subscribes, and sends this server the dose times. |
-| **The browser's push service** | Google FCM (Chrome/Android), Apple (Safari/iOS), Mozilla (Firefox). The phone's OS keeps one connection open to it at all times, even when locked. |
+| **The browser's push service** | Google FCM (Chrome/Android), Apple (Safari/iOS), Mozilla (Firefox), Microsoft (Edge on Windows). The phone's OS keeps one connection open to it at all times, even when locked. |
 | **This server** | Knows *when* to push, never *what*: no medication names leave the phone. |
-| **The service worker** (`sw.js` on the phone) | Woken by the push, reads the medications from on-device storage, shows the notification, handles its buttons. |
+| **The service worker** (`sw.js` on the phone) | Woken by the push, reads the medications from on-device storage (IndexedDB), shows the notification in the app's language, handles its buttons. |
 
 ## The flow
 
@@ -33,9 +33,10 @@ To install it on the droplet, see [DEPLOY.md](DEPLOY.md).
                                      (empty body)
  sw.js 'push' event  ◀───────────────────────────────────────────── wakes the phone
    reads meds from IndexedDB,
-   shows "Aspirin · 500 mg"
-   [Gulped it] [Snooze]
- Snooze tapped: POST /snooze {id, at} ─▶ one extra push at `at`
+   shows "Aspirin" / "500 mg · due 08:00"
+   [Gulped it] [Snooze 10 min]
+ Gulped it: checks the limits, logs the dose on the phone (no request)
+ Snooze tapped: POST /snooze {id, at} ─▶ one extra push at `at` (now + 10 min)
 ```
 
 ## The words you will meet
@@ -49,32 +50,40 @@ To install it on the droplet, see [DEPLOY.md](DEPLOY.md).
   `vapid-keys.mjs` makes the pair.
 - **The JWT**: the signature travels as a JSON Web Token in the `Authorization` header:
   `base64url(header).base64url(claims).base64url(signature)`, with claims `aud` (the push service origin),
-  `exp` (at most 24 h) and `sub` (a contact address). It is signed with **ES256**: ECDSA on P-256 with SHA-256.
+  `exp` (at most 24 h; we use 12 h and reuse a token per push service until it has under an hour left) and `sub` (`VAPID_SUBJECT`). It is signed with **ES256**: ECDSA on P-256 with SHA-256.
   See `token()` in [webpush.mjs](webpush.mjs).
 - **Empty push**: the Web Push spec says a payload must be encrypted (aes128gcm, keys from `p256dh`/`auth`).
   An empty push skips all of that. The phone already knows the medications, so the push only
-  has to say "wake up, it's time".
+  has to say "wake up, it's time". The service worker shows every dose that is due (up to 4); if nothing
+  is, it still has to show something (browsers require it), so it shows a silent notification and closes it at once.
 - **`TTL`**: how many seconds the push service keeps the message if the phone is off or offline. We
   use 7200 (2 h), the time a dose stays "due" in the app.
 - **`Urgency: high`**: asks the push service and the phone to deliver it now, even in battery saving / Doze.
 - **404 / 410** from the push service: the subscription is dead (the app was removed, permission revoked,
   browser data cleared). The server deletes that device.
-- **CORS**: browsers only let `teddysabatier.github.io` read our answers because we name it in
-  `Access-Control-Allow-Origin`. It is a browser rule, not a lock: curl ignores it. So every endpoint also
-  checks its input, and endpoints are restricted to known push services, so nobody can use this server
-  to make requests to other machines (SSRF).
+- **CORS**: browsers only let `teddysabatier.github.io` (or whatever `ALLOWED_ORIGINS` lists) read our answers
+  because we name it in `Access-Control-Allow-Origin`; a request from any other site's page gets 403. It is a
+  browser rule, not a lock: curl sends no `Origin` and is let through. So every endpoint also checks its input,
+  and subscription endpoints must be `https://` URLs on a known push service (`fcm.googleapis.com`,
+  `updates.push.services.mozilla.com`, `web.push.apple.com`, `*.notify.windows.com`), so nobody can use this
+  server to make requests to other machines (SSRF).
 
 ## API
 
 | | Body | |
 |---|---|---|
 | `GET /health` | | `{ ok, publicKey, time }` |
-| `POST /subscribe` | `{ id, subscription, tz, slots: [{ t: '08:00', days: [0..6], end?: 'YYYY-MM-DD' }] }` | Creates or replaces the device. Sent again whenever the schedule changes. |
-| `POST /snooze` | `{ id, at }` (ms since 1970, within 24 h) | One extra push at `at`. The app's test button uses `at = now`. |
+| `POST /subscribe` | `{ id, subscription, tz, slots: [{ t: '08:00', days: [0..6], end?: 'YYYY-MM-DD' }] }` | Creates or replaces the device; answers `{ ok, slots }` (how many slots were kept). Sent again when the dose times or time zone change, or when the app opens a day or more after the last one. |
+| `POST /snooze` | `{ id, at }` (ms since 1970, from 5 min ago to 24 h ahead) | One extra push at `at` (at most 20 pending per device). The app's test button uses `at = now`. |
 | `POST /unsubscribe` | `{ id }` | Forgets the device. |
 
-`id` is a random 16–64 character string the app makes once (`[A-Za-z0-9_-]`). `days` uses 0 = Sunday,
-like JavaScript's `getDay()`.
+`id` is a random 16–64 character string the app makes once (`[A-Za-z0-9_-]`; the app uses 32 hex
+characters). `tz` is an IANA time zone (`Europe/Paris`). `days` uses 0 = Sunday, like JavaScript's
+`getDay()`. One slot per distinct time/days/end combination, at most 400; malformed slots are dropped.
+
+Errors are JSON `{ error }`: 400 for a bad field (`id`, `subscription`, `tz`, `slots`, `at`) or bad JSON,
+403 for a foreign `Origin`, 404 `unknown id` on `/snooze` (the app then subscribes again) or an unknown
+path, 413 for a body over 64 KB, 503 `full` when `MAX_DEVICES` (default 200) devices are already known.
 
 ## The scheduler
 
@@ -85,7 +94,8 @@ gets at most one push per tick. The server stores the last minute it handled, so
 late timer it catches up on the minutes it missed, up to 10 minutes back.
 
 Daylight saving edge cases: a slot at 02:30 is skipped on the spring-forward night and pushed twice in
-autumn. The service worker only shows doses that are really due, so the second push shows nothing new.
+autumn. The service worker only shows doses that are really due, one notification per dose, so the second
+push at most brings the same unanswered dose back.
 
 ## Files
 
@@ -95,12 +105,30 @@ autumn. The service worker only shows doses that are really due, so the second p
 - `vapid-keys.mjs`: prints a new key pair
 - `pillbell-push.env.example`: the settings file to copy to the server
 
+## Settings
+
+Environment variables (see `pillbell-push.env.example`):
+
+| | Default | |
+|---|---|---|
+| `VAPID_PUBLIC`, `VAPID_PRIVATE` | (required) | from `vapid-keys.mjs` |
+| `VAPID_SUBJECT` | (required) | `mailto:` or `https:` contact for the push services |
+| `PORT` | `8787` | listens on 127.0.0.1 only |
+| `DATA_FILE` | `./data/devices.json` | relative to the working directory |
+| `ALLOWED_ORIGINS` | `https://teddysabatier.github.io` | comma-separated |
+| `MAX_DEVICES` | `200` | new devices beyond this get 503 |
+
+Without the three VAPID variables the server prints what is missing and exits.
+
 ## Run it locally
 
 ```sh
 node vapid-keys.mjs > local.env           # *.env is git-ignored
 echo VAPID_SUBJECT=mailto:you@example.com >> local.env
 set -a; . ./local.env; set +a              # bash: load the file into the environment
-PORT=8787 node server.mjs
+PORT=8787 node server.mjs                  # data goes to ./data/devices.json (git-ignored)
 curl http://127.0.0.1:8787/health
 ```
+
+To point a local copy of the app at it, add its origin (e.g. `ALLOWED_ORIGINS=http://localhost:8000`) and
+set `localStorage['pillbell.api'] = 'http://127.0.0.1:8787'` in the app's console.

@@ -553,3 +553,15 @@ html[data-theme="lidbox"] body:has(.ffoot) #toast,html[data-theme="lidbox"] body
 html[data-theme="lidbox"] .switch:focus-visible{outline:3px solid var(--pop);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){.switch,.switch span{transition:none}}
 .step p.step__note{margin-top:10px!important;padding:8px 10px;border-radius:10px;background:#E6D8BC;font-size:13px;color:var(--ink-cream-2)}
+
+/* language picker: its own card under the Theme row, chips like the alarm-sound choices */
+.langcard{margin-top:10px}
+.langcard .btns .b{min-width:0}
+
+/* ---------- French: longer words (html[lang=fr] is set at start-up) ---------- */
+/* nav: "Aujourd’hui" / "Mes médocs" need 70px; at 320 the tabs are 60px, so a hair smaller and tighter there */
+html[lang="fr"] .nv a{width:72px}
+@media (max-width:374px){
+  html[lang="fr"] .nv a{font-size:11px;letter-spacing:-.02em;white-space:normal;text-align:center}   /* "Mes / médocs" wraps; "Aujourd’hui" has no break */
+  html[lang="fr"] .seg button{padding:0 2px}
+}
