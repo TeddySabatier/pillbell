@@ -102,7 +102,11 @@ PrivateDevices=yes
 WantedBy=multi-user.target
 ```
 
-(Use the path `which node` printed in `ExecStart`.) Then:
+(Use the path `which node` printed in `ExecStart`. If it is under `/root/.nvm/...`, the service cannot
+see it: `ProtectHome=yes` hides `/root`, and a symlink would still point there. Copy the binary out
+instead (Node is a single file) and use `ExecStart=/usr/local/bin/node ...`:
+`sudo cp "$(which node)" /usr/local/bin/node && /usr/local/bin/node --version`.
+That copy stays at this version when nvm upgrades; copy again if you ever want a newer one.) Then:
 
 ```sh
 sudo systemctl daemon-reload
@@ -155,6 +159,28 @@ curl -si -X OPTIONS https://push.coupabois.fr/subscribe -H 'Origin: https://tedd
 # A foreign site gets 403.
 curl -si -X OPTIONS https://push.coupabois.fr/subscribe -H 'Origin: https://example.com' | head -1
 ```
+
+## If it doesn't answer
+
+Work from the inside out; each line skips one more piece:
+
+```sh
+curl -s http://127.0.0.1:8787/health; echo                              # the Node service alone
+curl -s -H 'Host: push.coupabois.fr' http://127.0.0.1/health; echo     # nginx, without DNS
+curl -s https://push.coupabois.fr/health; echo                         # everything, from outside
+```
+
+- **An HTML "404 Not Found" page from nginx**: nginx did not pick our `server {}` block. It chooses the
+  block whose `server_name` matches the request's `Host`, and falls back to the default site otherwise. Check
+  that you ran `sudo systemctl reload nginx` (`nginx -t` only checks, it does not load), that
+  the link exists in `/etc/nginx/sites-enabled/`, and that `nginx.conf` includes that folder
+  (`grep -n include /etc/nginx/nginx.conf`). `sudo nginx -T | grep server_name` lists every
+  name nginx knows.
+- **502 Bad Gateway**: nginx found our block but nothing answers on 127.0.0.1:8787. Check
+  `systemctl status pillbell-push` and `journalctl -u pillbell-push -n 50`.
+- **JSON `{"error":"not found"}`**: that's our server answering a wrong path. Good news: everything up to it works.
+- `conflicting server name "..." ignored` warnings from `nginx -t` about *other* names come from your other
+  sites declaring the same name twice: harmless here, nothing to do with this service.
 
 ## Day to day
 
