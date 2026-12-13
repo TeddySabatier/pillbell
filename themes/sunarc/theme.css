@@ -57,19 +57,14 @@ html[data-theme="sunarc"] :focus-visible{outline:3px solid var(--ink);outline-of
 .btn--navy{background:var(--ink);color:var(--day)}
 .btn--danger{background:none;border:var(--line) solid var(--alert);color:var(--alert)}
 .btn--danger-solid{background:var(--alert);color:#fff}
-.btn--line{background:none;border:2px solid var(--ink);color:var(--ink)}
 .btn--block{width:100%}
 .btn--lg{min-height:56px;font-size:17px}
-.btn--xl{min-height:64px;font:700 22px var(--font-display)}
 .btn--sm{min-height:44px;padding:4px 14px;font-size:14px}
-.btn--icon{width:44px;padding:0;flex-shrink:0}
-.btn--icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transform-origin:12px 4px}
 .btn:disabled{opacity:.5;cursor:default}
 .btn-row{display:flex;gap:8px;margin-top:8px}
 .btn-row > *{flex:1}
 .lnk{min-height:44px;min-width:44px;border:0;background:none;padding:0 4px;color:var(--sun-text);font:700 14px var(--font-body);text-decoration:underline;
   display:inline-flex;align-items:center;cursor:pointer}
-.lnk--in{padding:0;min-width:0}
 .xbtn{width:44px;height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--ink);border-radius:22px}
 .xbtn svg,.iconbtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .iconbtn{width:44px;height:44px;flex-shrink:0;border:0;background:none;border-radius:22px;color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0}
@@ -84,7 +79,6 @@ html[data-theme="sunarc"] :focus-visible{outline:3px solid var(--ink);outline-of
 .tag--taken{background:var(--ok-bg);color:var(--ok-fg)}
 .tag--due{background:var(--sun);color:var(--ink)}
 .tag--next,.tag--hold{background:var(--gold);color:var(--ink)}
-.tag--snoozed{background:var(--sky);color:var(--ink)}
 .tag--missed{background:var(--alert-tint);color:var(--alert-ink)}
 .tag--idle{background:var(--idle-bg);color:var(--idle-fg)}
 .input{width:100%;height:48px;box-sizing:border-box;border:var(--line) solid var(--ink);border-radius:var(--r-input);background:var(--paper);
@@ -126,14 +120,6 @@ html[data-theme="sunarc"] :focus-visible{outline:3px solid var(--ink);outline-of
 .chip.leaving{animation:chipOut .22s ease-in forwards}
 @keyframes chipOut{to{transform:scale(.3);opacity:0}}
 
-/* switch */
-.switch{position:relative;flex-shrink:0;width:52px;height:32px;border:var(--line) solid var(--ink);border-radius:16px;background:var(--paper);padding:0;cursor:pointer;box-sizing:border-box}
-.switch::before{content:'';position:absolute;inset:-7px -2px}
-.switch span{position:absolute;top:3px;left:3px;width:23px;height:23px;border-radius:50%;background:var(--paper);border:var(--line) solid var(--ink);
-  box-sizing:border-box;transition:left .3s var(--ease-spring)}
-.switch[aria-checked="true"]{background:var(--sun)}
-.switch[aria-checked="true"] span{left:23px}
-
 /* ---------- bottom bar ---------- */
 .nv{height:calc(80px + var(--sab));padding:0 6px var(--sab);flex-shrink:0;display:flex;justify-content:space-around;align-items:center;box-sizing:border-box;
   background:var(--day);border-top:var(--line) solid var(--ink);view-transition-name:nav;position:relative;z-index:2}
@@ -157,8 +143,6 @@ html[data-theme="sunarc"] :focus-visible{outline:3px solid var(--ink);outline-of
 .td__hd{height:64px;padding:calc(12px + var(--sat)) 12px 0 22px;box-sizing:content-box;height:52px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .td__date{color:var(--sk-sub);transition:color .8s}
 .td__greet{margin-top:2px;font:500 28px/1.1 var(--font-display)}
-.bell{width:44px;height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:center;border:0;background:none;color:var(--sk-ink);border-radius:22px;padding:0;cursor:pointer}
-.bell svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transform-origin:12px 4px}
 .scene{position:relative}
 .sa-svg{width:100%;height:auto;display:block;overflow:visible}
 .sa-svg text{stroke:none}
@@ -194,7 +178,6 @@ html[data-theme="sunarc"] :focus-visible{outline:3px solid var(--ink);outline-of
 .is-sleep .sa-rays-s{transform:scale(0)}
 .sa-rays-s path{stroke:var(--sun);stroke-width:3;stroke-linecap:round}
 .rays{animation:spin 40s linear infinite}
-.rays--fast{animation-duration:12s}
 .sa-body{fill:var(--sun)}
 .sa-sun .f{display:none}
 .sa-sun[data-face="day"] .f-day,.sa-sun[data-face="happy"] .f-happy,.sa-sun[data-face="off"] .f-off,.sa-sun[data-face="sleep"] .f-sleep{display:inline}
@@ -221,6 +204,8 @@ html[data-theme="sunarc"] :focus-visible{outline:3px solid var(--ink);outline-of
 .nx__t{margin-top:6px;font:500 22px/1.12 var(--font-display);overflow-wrap:anywhere}
 .nx__s{margin-top:4px;font-size:15px;line-height:1.3;color:var(--moon-2);overflow-wrap:anywhere}
 .nx .btn{flex-shrink:0}
+.nx__acts{display:flex;flex-direction:column;align-items:center;gap:2px;flex-shrink:0}
+.nx__skip{min-height:32px;color:var(--moon-2);font-weight:500;text-underline-offset:3px;padding:0 10px}
 @media (max-width:359px){ .nx{padding:14px 14px 14px 18px} }
 
 /* the list: the only part that scrolls */
@@ -242,6 +227,22 @@ html[data-theme="sunarc"] :focus-visible{outline:3px solid var(--ink);outline-of
 .quiet .lnk{min-height:0;display:inline}
 .foot{display:flex;align-items:center;gap:6px;margin-top:16px;font-size:12px;color:var(--ink-3)}
 .foot svg{width:14px;height:14px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2}
+.foot span{min-width:0}
+.foot .lnk{min-height:0;min-width:0;display:inline;padding:0;font-size:12px}
+
+/* the calendar nudge: compact, scrolls with the list, so the arc and the next-up card stay put */
+.calnudge{display:flex;gap:12px;align-items:flex-start;margin:8px 0 6px;padding:12px 14px;border:var(--line) dashed var(--ink);border-radius:var(--r-card);
+  background:var(--paper);animation:rise .4s var(--ease-soft) both}
+.calnudge.is-stale{border-style:solid;background:#FCEBC6}
+.calnudge__ic{width:36px;height:36px;flex-shrink:0;border-radius:18px;background:var(--gold);border:var(--line) solid var(--ink);box-sizing:border-box;display:flex;align-items:center;justify-content:center}
+.calnudge__ic svg{width:18px;height:18px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.calnudge__b{flex:1;min-width:0}
+.calnudge__k{color:var(--sun-text);margin-bottom:2px}
+.calnudge__t{font:500 18px/1.15 var(--font-display);overflow-wrap:anywhere}
+.calnudge__s{margin-top:3px;font-size:13px;line-height:1.4;color:var(--ink-2)}
+.calnudge__acts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:8px}
+.calnudge__acts .btn{box-shadow:none;border:var(--line) solid var(--ink)}
+@media (max-width:359px){ .calnudge{gap:10px;padding:12px} .calnudge__ic{display:none} }
 
 /* Off the arc */
 .ons__hd{display:flex;justify-content:space-between;align-items:baseline;padding:18px 0 8px;color:var(--ink-2)}
@@ -385,12 +386,9 @@ html[data-theme="sunarc"] #toast.show{animation:toastIn .4s var(--ease-soft) bot
 .day{width:44px;height:44px;border-radius:22px;border:var(--line) solid var(--ink);background:var(--paper);font:700 14px var(--font-body);color:var(--ink);cursor:pointer;padding:0;transition:background-color .2s}
 .day[aria-pressed="true"]{background:var(--gold)}
 @media (max-width:359px){ .days{justify-content:flex-start;gap:6px} }
-.acard{margin-top:12px}
-.acard__row{display:flex;align-items:center;gap:10px}
-.acard__row + .acard__row{margin-top:10px}
-.acard__lbl{flex:1;min-width:0}
-.acard__lbl b{display:block}
-.acard__lbl small{display:block;font-size:13px;color:var(--ink-2)}
+.slip--cal{display:flex;gap:8px;align-items:flex-start;margin-top:16px}
+.slip--cal svg{width:18px;height:18px;flex-shrink:0;margin-top:1px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.slip--cal span{flex:1;min-width:0}
 .delzone{margin-top:28px}
 .ffoot{flex-shrink:0;padding:10px var(--gutter) calc(16px + var(--sab));border-top:var(--line) solid var(--ink);background:var(--day)}
 .ffoot__note{margin-bottom:8px;font:700 13px/1.35 var(--font-body);color:var(--alert)}
@@ -493,6 +491,15 @@ html[data-theme="sunarc"] #toast.show{animation:toastIn .4s var(--ease-soft) bot
 .cal__body h4 + p{margin-top:2px}
 .cal[open] .cal__body{animation:rise .4s var(--ease-soft) both}
 .cal__tip{padding:8px 10px;border:var(--line) dashed var(--dash-strong);border-radius:12px;color:var(--ink)}
+.calc{padding:14px 16px 4px}
+.calc__hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.calc__ic svg{width:22px;height:22px;display:block;fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.calc__hd h3{flex:1 1 140px;min-width:0;font-size:16px;font-weight:700}
+.calc__lead{margin-top:8px;font-size:14px;line-height:1.4}
+.calc__state{margin-top:8px;font-size:13px;line-height:1.4;color:var(--ink-2)}
+.calc__btn{margin-top:12px}
+.calc__btn.btn--sun{box-shadow:none;border:var(--line) solid var(--ink)}
+.calc__prn{margin:12px 0 6px;padding:8px 10px;border:var(--line) dashed var(--dash-strong);border-radius:12px;font-size:13px;line-height:1.4}
 .steps{padding-left:18px;margin-top:8px;font-size:13px;line-height:1.5;color:var(--ink)}
 .card.list{padding:4px 16px}
 .linkrow{display:flex;align-items:center;gap:12px;padding:12px 16px;text-decoration:none;color:var(--ink)}
@@ -516,45 +523,6 @@ html[data-theme="sunarc"] #toast.show{animation:toastIn .4s var(--ease-soft) bot
 .tc__t b{display:block;font-size:16px}
 .tc__t span{font-size:13px;color:var(--ink-2)}
 
-/* =================== A03 ALARM (#ring) =================== */
-html[data-theme="sunarc"] #ring{background:var(--sun);color:var(--ink);font-family:var(--font-body)}
-html[data-theme="sunarc"] #ring :focus-visible{outline-color:var(--ink)}
-.al{min-height:100%;max-width:480px;margin:0 auto;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;text-align:center;
-  padding:calc(28px + var(--sat)) 20px calc(20px + var(--sab))}
-.al__eb{color:var(--ink)}
-.al__time{font:700 84px/1 var(--font-display);margin-top:6px;font-variant-numeric:tabular-nums}
-.al__art{flex-shrink:0;margin-top:4px;max-width:100%;height:auto}
-.al__art .wave path{fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round}
-.al__art .wave{transform-box:view-box;transform-origin:110px 72px;opacity:.5}
-.alarm-sun{transform-box:fill-box;transform-origin:center}
-.ring .alarm-sun{animation:ring 1.4s ease-in-out infinite}
-.ring .wave{animation:wave 1.4s ease-out infinite}
-.ring .wave2{animation-delay:.3s}
-.ring .time{animation:beat 1.4s ease-in-out infinite}
-.al__cards{width:100%;margin-top:14px;display:flex;flex-direction:column;gap:8px}
-.al__card{background:var(--day);border-radius:24px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start;text-align:left}
-.al__card .mdot{flex-shrink:0;margin-top:2px}
-.al__ct{flex:1;min-width:0}
-.al__ct :is(h1,h2){font:500 28px/1.1 var(--font-display);overflow-wrap:anywhere}
-.al__cards.multi .al__card{padding:10px 14px}
-.al__cards.multi .al__ct h2{font-size:22px}
-.al__ct p{margin-top:2px;font-size:15px;color:var(--ink-2);overflow-wrap:anywhere}
-.al__ct .al__hold{margin-top:8px;padding:8px 10px;border-radius:12px;background:var(--gold);font-size:14px;line-height:1.35;color:var(--ink)}
-.al__hold b{letter-spacing:.1em;font-size:11px;margin-right:6px}
-.al__more{font-weight:700;font-size:14px;line-height:1.35}
-.al__acts{width:100%;margin-top:auto;padding-top:16px;display:flex;flex-direction:column;gap:10px}
-.al__row{display:flex;gap:10px}
-.al__row .btn{flex:1;min-width:0;min-height:52px;border-radius:28px;font-size:16px;padding:4px 10px}
-@media (max-width:359px){ .al__time{font-size:68px} .al__row .btn{font-size:14px} .al__ct :is(h1,h2){font-size:24px} }
-@media (max-height:640px){ .al__art{width:160px} .al__time{font-size:64px} }
-.sa-result{position:fixed;inset:0;z-index:55;background:var(--sun);color:var(--ink);font-family:var(--font-body);display:flex;flex-direction:column;align-items:center;
-  padding:calc(28px + var(--sat)) 20px calc(20px + var(--sab));box-sizing:border-box;text-align:center;overflow-y:auto}
-.sa-result__in{margin:auto 0;display:flex;flex-direction:column;align-items:center}
-.sa-result__t{margin:18px 0 6px;font:700 34px/1.1 var(--font-display)}
-.sa-result__x{font-size:17px;line-height:1.4;max-width:300px;overflow-wrap:anywhere}
-.sa-result .btn{max-width:440px;flex-shrink:0}
-.sa-result :focus-visible{outline-color:var(--ink)}
-
 /* =================== motion catalogue =================== */
 .fb{transform-box:fill-box;transform-origin:center}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -576,18 +544,11 @@ html[data-theme="sunarc"] #ring :focus-visible{outline-color:var(--ink)}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}
 .pop{animation:pop .4s var(--ease-spring) both}
 @keyframes pop{from{transform:scale(.4);opacity:0}}
-.up{animation:up .5s cubic-bezier(.3,1.5,.5,1) both}
-@keyframes up{from{opacity:0;transform:translateY(24px)}}
-@keyframes ring{0%,40%,100%{transform:none}5%,15%,25%{transform:rotate(-7deg) translateY(-3px)}10%,20%,30%{transform:rotate(7deg) translateY(-3px)}}
-@keyframes wave{from{opacity:.9;transform:scale(.7)}to{opacity:0;transform:scale(1.3)}}
-@keyframes beat{0%,40%,100%{transform:none}10%,25%{transform:scale(1.04)}}
 @keyframes fade{from{opacity:0}}
 @keyframes fadeOut{to{opacity:0}}
 @keyframes sheetUp{from{transform:translateY(100%)}}
 @keyframes sheetDown{to{transform:translateY(100%)}}
 @keyframes no{0%,100%{transform:none}25%{transform:translateX(-5px) rotate(-6deg)}75%{transform:translateX(5px) rotate(6deg)}}
-.ding{animation:ding .9s ease-in-out}
-@keyframes ding{0%,100%{transform:none}15%,45%,75%{transform:rotate(-18deg)}30%,60%{transform:rotate(18deg)}}
 @keyframes grow{from{transform:scaleY(0)}}
 @keyframes growx{from{transform:scaleX(0)}}
 @media (prefers-reduced-motion:reduce){

@@ -1,9 +1,9 @@
-// App shell: picks the theme, routes between pages, wires the clock and the alarm overlay.
+// App shell: picks the theme, routes between pages, keeps the Today page's clock fresh.
 import * as core from './core.js';
 import { THEMES, themeById } from './themes.js';
 
 const $ = s => document.querySelector(s);
-const app = $('#app'), ringEl = $('#ring'), toastEl = $('#toast');
+const app = $('#app'), toastEl = $('#toast');
 let theme = null, view = null, route = parseRoute();
 
 // ---------- helpers given to every theme ----------
@@ -64,31 +64,25 @@ function render(navigated = false) {
   if (navigated) { window.scrollTo(0, 0); app.focus({ preventScroll: true }); }
 }
 
-// ---------- alarm overlay ----------
-core.setRingHooks({
-  show: items => { ringEl.hidden = false; theme.alarm(ringEl, ctx, items); },
-  hide: () => { ringEl.hidden = true; ringEl.innerHTML = ''; },
-  soft: items => toast(items.length > 1 ? `Pill o'clock: ${items.length} doses` : `Pill o'clock: ${items[0].med.name}`)
-});
-
 core.onChange(() => { if (LIVE.has(app.dataset.page)) render(); });
 
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (LIVE.has(app.dataset.page)) render(); });
 window.addEventListener('appinstalled', () => { installEvt = null; toast('Pillbell is on your home screen'); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && core.ringing.length) { e.preventDefault(); core.snooze(); } });
 
 // ---------- start ----------
 (async function start() {
   await loadTheme();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => core.scheduleAhead()).catch(() => {});
-  core.handleIncoming();
+  if ('serviceWorker' in navigator) {
+    // Older versions showed (and could pre-schedule) notifications: clear any that are left.
+    navigator.serviceWorker.register('sw.js').then(reg => reg.getNotifications?.()).then(ns => (ns || []).forEach(n => n.close())).catch(() => {});
+  }
+  if (location.search) history.replaceState(null, '', location.pathname + location.hash);   // old notification links
   // First launch: show the setup page before anything else.
   if (!core.S.meds.length && !core.S.settings.onboarded && route.page === 'today') {
     history.replaceState(null, '', location.pathname + location.search + '#/welcome');
     route = parseRoute();
   }
   render();
-  core.tick();
-  setInterval(() => { if (!core.tick() && app.dataset.page === 'today') view?.tick?.(); }, 10e3);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { core.tick(); render(); core.scheduleAhead(); } });
+  setInterval(() => { if (app.dataset.page === 'today') view?.tick?.(); }, 10e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 })();

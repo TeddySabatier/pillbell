@@ -1,4 +1,4 @@
-const V = 'pillbell-v3-4';
+const V = 'pillbell-v4-0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js',
@@ -36,20 +36,4 @@ self.addEventListener('fetch', e => {
     if (!hit) return net;
     return Promise.race([net.catch(() => hit), new Promise(res => setTimeout(() => res(hit), 3000))]);
   }));
-});
-
-self.addEventListener('notificationclick', e => {
-  const key = e.notification.data?.key;
-  const action = e.action;
-  e.notification.close();
-  e.waitUntil((async () => {
-    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (all.length) {
-      const c = all[0];
-      if (key && action) c.postMessage({ type: action, key });
-      return c.focus().catch(() => {});
-    }
-    const url = key && action ? `./?${action}=${encodeURIComponent(key)}` : './';
-    return self.clients.openWindow(url);
-  })());
 });

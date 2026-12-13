@@ -7,9 +7,9 @@ let core, ctx;
 const bind = c => { ctx = c; core = c.core; };
 const E = s => core.esc(s);
 const rm = () => ctx.reduceMotion();
-const META_DAY = '#FBEFD9', META_NIGHT = '#1B2440', META_ALARM = '#F26B3A';
+const META_DAY = '#FBEFD9', META_NIGHT = '#1B2440';
 const MAIN = new Set(['today', 'meds', 'stats', 'settings', 'themes']);
-const OPEN = new Set(['due', 'snoozed', 'upcoming', 'missed']);
+const OPEN = new Set(['due', 'upcoming', 'missed']);
 const COLOUR_NAMES = { '#FF9A52': 'Tangerine', '#FFD84A': 'Lemon', '#7CCBFF': 'Sky', '#B79CFF': 'Lilac', '#FF8FC7': 'Pink', '#7FE0A8': 'Mint', '#FF6B6B': 'Coral', '#FFFFFF': 'White' };
 const DAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const NAVY = '#1B2440', SUN = '#F26B3A', GOLD = '#F2B84B', SKY = '#8FB8E8', CREAM = '#FBEFD9';
@@ -26,10 +26,8 @@ function replay(el, cls) { if (!el || rm()) return; el.classList.remove(cls); vo
 const fmtDate = (s, o = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(s + 'T00:00').toLocaleDateString('en-GB', o);
 const plural = (n, w, p = w + 's') => `${n} ${n === 1 ? w : p}`;
 const setMeta = c => { const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = c; };
-// The browser bar follows the page (cream by day, navy on Today at night); the alarm overrides it while open.
-const META = { base: META_DAY };
-const alarmUp = () => !!document.querySelector('.sa-result') || (document.getElementById('ring') && !document.getElementById('ring').hidden);
-function setBase(c) { META.base = c; if (!alarmUp()) setMeta(c); }
+// The browser bar follows the page (cream by day, navy on Today at night).
+const setBase = c => setMeta(c);
 function nextFrame(fn) { let done = false; const go = () => { if (!done) { done = true; fn(); } }; requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 120); }
 const toMin = t => { const [h, m] = String(t).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 const fromMin = m => `${core.pad(Math.floor(m / 60) % 24)}:${core.pad(Math.round(m) % 60)}`;
@@ -71,7 +69,7 @@ const I = {
   add: SV('<path d="M12 5v14M5 12h14"/>'),
   stats: SV('<path d="M5 20V12M12 20V5M19 20v-8"/>'),
   settings: SV('<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#FBEFD9"/><circle cx="15" cy="17" r="2.5" fill="#FBEFD9"/>'),
-  bell: SV('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'),
+  cal: SV('<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/><circle cx="12" cy="15" r="1.6"/>'),
   x: SV('<path d="M6 6l12 12M18 6L6 18"/>'),
   xRed: '<svg class="ic-xred" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 2l8 8M10 2l-8 8"/></svg>',
   back: SV('<path d="M15 5l-7 7 7 7"/>'),
@@ -79,15 +77,7 @@ const I = {
   down: SV('<path d="M6 9l6 6 6-6"/>'),
   shield: SV('<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>'),
   lock: SV('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
-  sunset: '<svg width="28" height="28" viewBox="-14 -14 28 28" aria-hidden="true" focusable="false"><path d="M-12 6H12M-8 6a8 8 0 0 1 16 0" fill="none" stroke="#1B2440" stroke-width="2"/><path d="M0 -12v4M-9 -6l2.5 2.5M9 -6l-2.5 2.5" stroke="#1B2440" stroke-width="2" stroke-linecap="round"/></svg>',
-  speaker: SV('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9a4 4 0 0 1 0 6"/>')
-};
-// The big sun faces (alarm result, sheet, meds empty state)
-const RAYS = r => { const a = r + 8, b = r + 22, c = Math.round(r * .72), d = Math.round(r * .72 + 9); return `M0 -${a}v-${b - a}M0 ${a}v${b - a}M-${a} 0h-${b - a}M${a} 0h${b - a}M${c} ${c}l${d - c} ${d - c}M-${c} -${c}l-${d - c} -${d - c}M${c} -${c}l${d - c} -${d - c}M-${c} ${c}l-${d - c} ${d - c}`; };
-const FACE = {
-  happy: 'M-14 -8q4 -6 8 0M6 -8q4 -6 8 0M-16 8q16 18 32 0z',
-  flat: 'M-14 -6h8M6 -6h8M-8 12h16',
-  shrug: 'M-14 -6h8M6 -6h8M-10 14q10 -6 20 0'
+  sunset: '<svg width="28" height="28" viewBox="-14 -14 28 28" aria-hidden="true" focusable="false"><path d="M-12 6H12M-8 6a8 8 0 0 1 16 0" fill="none" stroke="#1B2440" stroke-width="2"/><path d="M0 -12v4M-9 -6l2.5 2.5M9 -6l-2.5 2.5" stroke="#1B2440" stroke-width="2" stroke-linecap="round"/></svg>'
 };
 
 // ---------- the over-limit sheet: "Hang on, sunshine." ----------
@@ -309,12 +299,12 @@ function todayModel(now = new Date()) {
   const nowM = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 + (core.ymd(now) !== vkey ? 1440 : 0);
   const phase = nowM < span.S ? 'dawn' : nowM > span.E ? 'night' : 'day';
   const counted = doses.filter(d => d.st !== 'before'), taken = doses.filter(d => d.st === 'taken');
-  // next: ringing first, then the first due, else the first snoozed, else the first upcoming
-  const next = doses.find(d => core.ringing.includes(d.key) && OPEN.has(d.st)) || doses.find(d => d.st === 'due') || doses.find(d => d.st === 'snoozed') || doses.find(d => d.st === 'upcoming') || null;
+  // next: the first due, else the first upcoming
+  const next = doses.find(d => d.st === 'due') || doses.find(d => d.st === 'upcoming') || null;
   const prn = core.S.meds.filter(m => m.mode === 'asneeded' && core.isActive(m)).map(m => prnModel(m, now));
   const allDone = counted.length > 0 && taken.length === counted.length;
   return { now, vd, vkey, doses, span, nowM, phase, counted, taken, missed: doses.filter(d => d.st === 'missed'), next, prn, allDone,
-    geo: arcGeo(doses, span.S, span.E), medsN: core.S.meds.length };
+    geo: arcGeo(doses, span.S, span.E), medsN: core.S.meds.length, cal: core.calendarState() };
 }
 function prnModel(m, now) {
   const c = core.checkTake(m.id, { now: +now });
@@ -333,7 +323,7 @@ function greeting(M) {
   if (M.phase === 'night') return 'Night owl hours.';
   return M.nowM < 720 ? 'Good morning.' : M.nowM < 1020 ? 'Good afternoon.' : 'Good evening.';
 }
-const sigOf = M => [M.vkey, M.phase, greeting(M), M.next?.key, M.medsN, M.span.S, M.span.E, M.doses.map(d => d.key + d.st + (d.hold ? 'h' : '')).join(), M.prn.map(p => p.sig).join(';')].join('/');
+const sigOf = M => [M.vkey, M.cal, M.phase, greeting(M), M.next?.key, M.medsN, M.span.S, M.span.E, M.doses.map(d => d.key + d.st + (d.hold ? 'h' : '')).join(), M.prn.map(p => p.sig).join(';')].join('/');
 
 // Module-level so animations survive main.js re-rendering the page after every save.
 const T = { lastStates: new Map(), sig: '', prev: null, busy: false, vkey: '' };
@@ -375,12 +365,11 @@ function glyph(d, r) {
   if (d.hold && d.st !== 'taken' && d.st !== 'skipped') return `M0 ${g(-q * 1.25)}v${g(q * 1.3)}M0 ${g(q * 1.1)}v.01`;
   if (d.st === 'taken') return `M${g(-q)} 0l${g(.7 * q)} ${g(.8 * q)}l${g(1.4 * q)} ${g(-1.7 * q)}`;
   if (d.st === 'skipped') return `M${g(-q)} ${g(q)}L${g(q)} ${g(-q)}`;
-  if (d.st === 'snoozed') return `M${g(-q)} ${g(-q)}h${g(2 * q)}l${g(-2 * q)} ${g(2 * q)}h${g(2 * q)}`;
   return '';
 }
 function dotLook(d) {
   const hold = d.hold && d.st !== 'taken' && d.st !== 'skipped';
-  const fill = hold ? GOLD : d.st === 'taken' ? d.med.color : d.st === 'snoozed' ? SKY : d.st === 'due' ? SUN : '';
+  const fill = hold ? GOLD : d.st === 'taken' ? d.med.color : d.st === 'due' ? SUN : '';
   return { fill, bg: !fill, dash: d.st === 'missed' ? '3 3' : '', op: d.st === 'before' ? .4 : 1, onFill: !!fill };
 }
 const petalsPath = r => { const a = f1(r + 4), b = f1(r + 9), c = f1((r + 4) * .71), e = f1((r + 9) * .71); return `M0 -${a}V-${b}M0 ${a}V${b}M-${a} 0H-${b}M${a} 0H${b}M${c} -${c}L${e} -${e}M-${c} ${c}L-${e} ${e}M${c} ${c}L${e} ${e}M-${c} -${c}L-${e} -${e}`; };
@@ -395,7 +384,7 @@ function sceneHtml(M, view) {
     else if (g.lead) ticks.push(`<path class="sk-ink-s sa-tick sa-tick--n" d="${g.tick}"/>`);
     if (g.lead && g.dotsOn) ticks.push(`<path class="sk-ink-s sa-lead" d="${g.lead}"/>`);
     if (!g.dotsOn) return;
-    const L = dotLook(d), r = f1(g.r), isNext = M.next && M.next.key === d.key && (d.st === 'upcoming' || d.st === 'due' || d.st === 'snoozed');
+    const L = dotLook(d), r = f1(g.r), isNext = M.next && M.next.key === d.key && (d.st === 'upcoming' || d.st === 'due');
     dots.push(`<g transform="translate(${f1(g.x)} ${f1(g.y)})"><g class="sa-dot fb" data-dot="${E(d.key)}" data-i="${k}">
       ${isNext && !d.hold ? `<circle class="sa-pulse pulse fb" r="${r}"/>` : ''}
       <circle class="sa-dotc${L.bg ? ' sk-dbg' : ''}" r="${r}"${L.fill ? ` style="fill:${E(L.fill)}"` : ''}${L.dash ? ' stroke-dasharray="3 3"' : ''}${L.op < 1 ? ' opacity=".4"' : ''}/>
@@ -439,7 +428,6 @@ function whenEyebrow(M) {
   const d = M.next; if (!d) return '';
   if (d.hold) return 'HOLD UP · OVER YOUR LIMIT';
   if (d.st === 'due') return `DUE NOW · ${d.time}`;
-  if (d.st === 'snoozed') { const t = core.S.snooze[d.key]; return t ? `SNOOZED · BACK AT ${core.hm(new Date(t))}` : 'SNOOZED'; }
   const u = core.until(d.due - M.now);
   return u === 'now' ? 'NEXT UP · NOW' : `NEXT UP · IN ${u.toUpperCase()}`;
 }
@@ -467,7 +455,8 @@ function cardHtml(M) {
     const d = M.next;
     eb = whenEyebrow(M); title = d.med.name;
     sub = [`${core.doseText(d.med) ? core.doseText(d.med) + ' at' : 'At'} ${d.time}${d.late ? ' (after midnight)' : ''}`, d.med.note].filter(Boolean).join(' · ');
-    action = btn('Gulped it', `Gulped it: mark ${d.time} ${d.med.name} as taken${d.hold ? ', over your limit right now' : ''}`, 'next', d.key, !!d.hold);
+    action = `<div class="nx__acts">${btn('Gulped it', `Gulped it: mark ${d.time} ${d.med.name} as taken${d.hold ? ', over your limit right now' : ''}`, 'next', d.key, !!d.hold)}
+      <button type="button" class="lnk nx__skip" data-act="skip" data-key="${E(d.key)}" data-fid="skip" aria-label="${E(`Skip ${d.time} ${d.med.name}`)}">Skip</button></div>`;
   } else {
     eb = 'NOTHING LEFT TODAY'; title = "That's today.";
     sub = M.missed.length ? `${plural(M.missed.length, 'dose')} missed. Took one late? Tap it below.` : `${M.taken.length} of ${M.counted.length} down. Nothing left on the arc.`;
@@ -478,9 +467,9 @@ function cardHtml(M) {
 
 const TAGS = {
   taken: ['taken', 'TAKEN'], skipped: ['idle', 'SKIPPED'], missed: ['missed', 'MISSED'], before: ['idle', 'BEFORE START'],
-  due: ['due', 'DUE'], snoozed: ['snoozed', 'SNOOZED'], upcoming: ['idle', 'LATER']
+  due: ['due', 'DUE'], upcoming: ['idle', 'LATER']
 };
-const WORD = { taken: 'taken', skipped: 'skipped', missed: 'missed', before: 'before you added it', due: 'due now', snoozed: 'snoozed', upcoming: 'later' };
+const WORD = { taken: 'taken', skipped: 'skipped', missed: 'missed', before: 'before you added it', due: 'due now', upcoming: 'later' };
 function rowDot(d) {
   const L = dotLook(d), r = d.st === 'before' ? 3 : 8.5, gp = d.st === 'before' ? '' : glyph(d, 8.5);
   return `<svg class="row__dot" viewBox="-11 -11 22 22" aria-hidden="true" focusable="false"><circle r="${r}" fill="${E(L.fill || CREAM)}" stroke="#1B2440" stroke-width="2"${L.dash ? ' stroke-dasharray="3 3"' : ''}${L.op < 1 ? ' opacity=".4"' : ''}/>${gp ? `<path d="${gp}"/>` : ''}</svg>`;
@@ -543,6 +532,26 @@ function srSentence(M) {
   return parts.join(' ');
 }
 
+// The phone's calendar is the reminder (it rings even when the phone is locked). A compact card while it
+// is missing or out of date; once it's in, only a quiet line at the foot of the list.
+function calNudge(st) {
+  if (st !== 'none' && st !== 'stale') return '';
+  const stale = st === 'stale';
+  return `<section class="calnudge${stale ? ' is-stale' : ''}" aria-labelledby="cn-t">
+    <span class="calnudge__ic" aria-hidden="true">${I.cal}</span>
+    <div class="calnudge__b">${stale ? '<p class="k calnudge__k">Calendar out of date</p>' : ''}
+      <h2 class="calnudge__t" id="cn-t">${stale ? 'Your meds changed.' : 'Reminders live in your calendar.'}</h2>
+      <p class="calnudge__s">${stale ? 'Delete the Pillbell calendar and add the new file.' : 'It rings even when your phone is locked. Pillbell keeps the log.'}</p>
+      <div class="calnudge__acts"><button type="button" class="btn btn--sun btn--sm sq" data-act="ics" data-fid="ics-today">${stale ? 'Get the new file' : 'Add to calendar'}</button>
+        <a class="lnk" href="#/settings/cal" data-fid="calsteps">How it works</a></div></div>
+  </section>`;
+}
+const ICS_NEXT = 'Open the file and add it to a calendar named Pillbell. Steps in Settings.';
+function addToCalendar() {
+  if (core.exportIcs()) ctx.toast(ICS_NEXT);
+  else ctx.toast('Nothing to add yet. As-needed meds stay in Pillbell.');
+}
+
 function todayHtml(M, view, intro) {
   const date = M.vd.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }).replace(/^(\w+)\s/, '$1 · ').toUpperCase();
   const rows = M.doses.map((d, k) => rowHtml(d, M, k, intro)).join('');
@@ -550,13 +559,13 @@ function todayHtml(M, view, intro) {
   return `<div class="app">
   <div class="td ${view.cls}${intro ? ' enter' : ''}" data-scroll>
     <div class="sky">
-      <header class="td__hd"><div><p class="k td__date">${E(date)}</p><h1 class="td__greet" data-greet>${greeting(M)}</h1></div>
-        <button type="button" class="bell sq" data-act="bell" data-fid="bell" aria-label="Ring a test alarm">${I.bell}</button></header>
+      <header class="td__hd"><div><p class="k td__date">${E(date)}</p><h1 class="td__greet" data-greet>${greeting(M)}</h1></div></header>
       <p class="sr-only" data-sr>${E(srSentence(M))}</p>
       <div class="scene">${sceneHtml(M, view)}</div>
     </div>
     ${cardHtml(M)}
-    <div class="td__list" data-scroll>${rows}${quiet}${offArcHtml(M, intro)}
+    <div class="td__list" data-scroll>${calNudge(M.cal)}${rows}${quiet}${offArcHtml(M, intro)}
+      ${M.cal === 'ok' ? `<p class="foot">${I.cal}<span>Your calendar does the ringing. <a class="lnk" href="#/settings/cal" data-fid="calsteps-ok">Steps</a></span></p>` : ''}
       <p class="foot">${I.lock}Kept on this phone. No cloud, no account.</p></div>
   </div>
   ${nav('today')}
@@ -691,6 +700,13 @@ const pageToday = page('today', (el, arg, re) => {
     say(`${d.med.name} ${d.time} logged. ${M2.taken.length} of ${M2.counted.length} doses down.`);
     undoToast(g === 'anyway' ? `Logged at ${core.hm(new Date())}, over your limit.` : `${d.med.name} ${d.time} logged.`, key);
   }
+  function skipDose(key) {
+    if (!root() || T.busy || WHOA.open) return;
+    const d = M.doses.find(x => x.key === key); if (!d || core.S.log[key]) return;
+    core.answer(key, 'skipped');   // stays on the arc as skipped
+    say(`${d.med.name} ${d.time} skipped.`);
+    undoToast(`${d.med.name} ${d.time} skipped. No judgement here.`, key);
+  }
   function undoDose(key) {
     const d = M.doses.find(x => x.key === key); if (!d) return;
     hideUndo();
@@ -732,8 +748,9 @@ const pageToday = page('today', (el, arg, re) => {
   function onClick(e) {
     const t = e.target.closest('[data-act]'); if (!t) return;
     const act = t.dataset.act;
-    if (act === 'bell') { replay(t.querySelector('svg'), 'ding'); core.testAlarm(); }
+    if (act === 'ics') { hideUndo(); addToCalendar(); }
     else if (act === 'next') take(t.dataset.key, t);
+    else if (act === 'skip') skipDose(t.dataset.key);
     else if (act === 'row') {
       const d = M.doses.find(x => x.key === t.dataset.key); if (!d) return;
       if (d.st === 'taken' || d.st === 'skipped') undoDose(d.key); else take(d.key, t);
@@ -778,7 +795,6 @@ function setSeg(segEl, v) {
   bs.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))));
 }
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-const REMIND_HELP = { alarm: 'The full sunrise: sound, buzz and a big screen.', notify: 'A polite tap on the shoulder, your usual notification sound.', silent: 'Just a quiet note. No sound, no buzz.' };
 
 // Mini arc (A02 preview, A04 cards): same mapping as 6.2, bounds 06:00-22:00 extended like 6.1.
 function miniArc(times, color, { w, h, cx, cy, r, dr, ext, dash }, { prn = false, nap = false, cls = '' } = {}) {
@@ -795,7 +811,7 @@ const MINI_A04 = { w: 64, h: 40, cx: 32, cy: 36, r: 26, dr: 5, ext: 4, dash: '2 
 
 function newForm(med) {
   if (med) {
-    const F = { ...JSON.parse(JSON.stringify(med)), endOn: !!med.end, sound: core.S.settings.sound };
+    const F = { ...JSON.parse(JSON.stringify(med)), endOn: !!med.end };
     F.amt = med.amount ? num(med.amount) : '';
     F.unit = med.amount ? med.unit : '';
     F.max = med.maxDay ? num(med.maxDay) : '';
@@ -809,7 +825,7 @@ function newForm(med) {
   }
   const used = new Set(core.S.meds.map(m => m.color));
   return { name: '', amt: '', unit: '', max: '', minGap: 0, apart: [], aptOpen: false, aptId: '', aptGap: 0, legacy: '', limsOpen: false, note: '', form: 'Tablet', color: core.COLORS.find(c => !used.has(c)) || core.COLORS[0], mode: 'times', times: ['08:00'],
-    every: { n: 4, unit: 'h' }, from: '08:00', until: '22:00', days: [0, 1, 2, 3, 4, 5, 6], end: '', endOn: false, remind: 'alarm', ringUntil: true, sound: core.S.settings.sound };
+    every: { n: 4, unit: 'h' }, from: '08:00', until: '22:00', days: [0, 1, 2, 3, 4, 5, 6], end: '', endOn: false };
 }
 // Amount / max fields: '' is "not set" (0); a positive number with at most 2 decimals; a comma reads as a point. NaN = bad.
 function parseAmt(s) {
@@ -826,7 +842,7 @@ function formData(F) {
     amount: ok ? a : 0, unit: ok ? F.unit : '', dose: ok ? '' : keepLegacy,
     maxDay: ok && mx > 0 ? mx : 0, minGap: F.minGap, apart: F.apart.map(r => ({ ...r })),
     times: [...F.times], every: { n: F.every.n, unit: F.every.unit }, from: F.from, until: F.until, days: [...F.days],
-    end: F.endOn ? F.end : '', remind: F.remind, ringUntil: F.ringUntil
+    end: F.endOn ? F.end : ''
   };
 }
 function limSum(F) {
@@ -974,8 +990,6 @@ function formPage(el, id, re) {
       <div class="pg"><p class="sub">That medication isn't on the arc any more.</p><p style="margin-top:16px"><a class="btn btn--sun sq" href="#/meds">Back to My meds</a></p></div></div>`;
     return;
   }
-  const soundIds = Object.keys(core.SOUNDS);
-  const perm = core.notifPermission();
   const today = core.ymd(new Date());
   const prn = F.mode === 'asneeded';
   el.innerHTML = `<div class="app fs${re ? '' : ' enter'}">
@@ -1004,8 +1018,8 @@ function formPage(el, id, re) {
     ${segHtml('form', 'Form', core.FORMS.map(f => [f, f]), F.form)}
     <span class="k label" id="l-col">Colour on the arc</span>
     <div class="colours" role="group" aria-labelledby="l-col">${core.COLORS.map(c => `<button type="button" class="colour sq" data-act="colour" data-c="${c}" data-fid="col-${c}" aria-label="${COLOUR_NAMES[c] || c}" aria-pressed="${c === F.color}">${sunSwatch(c, c === F.color)}</button>`).join('')}</div>
-    <span class="k label">Reminders</span>
-    ${segHtml('mode', 'Reminders', [['times', 'Set times'], ['every', 'Every X'], ['asneeded', 'As needed']], F.mode)}
+    <span class="k label">Schedule</span>
+    ${segHtml('mode', 'Schedule', [['times', 'Set times'], ['every', 'Every X'], ['asneeded', 'As needed']], F.mode)}
     <div data-wrap="times"${F.mode === 'times' ? '' : ' hidden'}>
       <div class="chips" data-chips>${chipsHtml(F.times)}<span class="addtime"><button type="button" class="chip chip--add sq" data-act="addtime" data-fid="addtime">+ Add time</button><input type="time" class="addtime__in" tabindex="-1" aria-hidden="true" data-addtime></span></div>
       <div class="addrow" data-addrow hidden><label class="sr-only" for="f-addtime">New time</label><input id="f-addtime" type="time" class="input" value="12:00"><button type="button" class="btn btn--sm btn--sun sq" data-act="addconfirm">Add</button></div>
@@ -1022,7 +1036,7 @@ function formPage(el, id, re) {
       <p class="slip" aria-live="polite" data-summary>${E(summaryText(F))}</p>
     </div>
     <div data-wrap="prn"${prn ? '' : ' hidden'}>
-      <p class="slip">No alarms, no spot on the arc. It waits Off the arc on Today, next to an "I took one" button.</p>
+      <p class="slip">Not in your calendar, no spot on the arc. It waits Off the arc on Today, next to an "I took one" button.</p>
     </div>
     <div data-chkbox role="status" aria-live="polite"></div>
     ${limsHtml(F)}
@@ -1035,19 +1049,8 @@ function formPage(el, id, re) {
     <span class="k label">Course ends</span>
     ${segHtml('ends', 'Course ends', [['ongoing', 'Ongoing'], ['date', 'On a date']], F.endOn ? 'date' : 'ongoing')}
     <div data-wrap="end"${F.endOn ? '' : ' hidden'}><label class="k label" for="f-end">Last day</label><input id="f-end" class="input" type="date" min="${today}" value="${E(F.end)}" data-fid="f-end"><p class="err" id="e-end" hidden>Pick the last day.</p></div>
-    <p class="help" data-endhelp>${F.endOn ? 'After the last day its alarms go quiet and it moves to Finished.' : 'Keeps going until you nap or remove it.'}</p>
-    <div data-wrap="remind"${prn ? ' hidden' : ''}>
-      <span class="k label">How to remind</span>
-      ${segHtml('remind', 'How to remind', [['alarm', 'Alarm'], ['notify', 'Notification'], ['silent', 'Silent']], F.remind)}
-      <p class="help" data-remindhelp>${REMIND_HELP[F.remind]}</p>
-      ${perm !== 'granted' ? `<p class="warn">Notifications are off, so Pillbell can only remind you while it's open. <a class="lnk" href="#/settings">Turn them on in Settings</a>.</p>` : ''}
-      <div class="card acard" data-wrap="alarm"${F.remind === 'alarm' ? '' : ' hidden'}>
-        <div class="acard__row"><span class="acard__lbl"><b>Sound</b><small>Tap to hear the next one</small></span>
-          <button type="button" class="chip sq" data-act="sound" data-fid="sound" aria-label="Sound: ${E(core.SOUNDS[F.sound]?.name || '')}. Tap for the next sound">${I.speaker}<span data-soundname>${E(core.SOUNDS[F.sound]?.name || soundIds[0])}</span></button></div>
-        <div class="acard__row"><span class="acard__lbl"><b>Ring until I respond</b><small data-ringhelp>${F.ringUntil ? 'Keeps ringing for 5 minutes' : 'Otherwise it rings for a minute'}</small></span>
-          <button type="button" class="switch" role="switch" data-act="ring" data-fid="ring" aria-checked="${F.ringUntil}" aria-label="Ring until I respond"><span></span></button></div>
-      </div>
-    </div>
+    <p class="help" data-endhelp>${F.endOn ? END_HELP : 'Keeps going until you nap or remove it.'}</p>
+    <p class="slip slip--cal" data-wrap="calnote"${prn ? ' hidden' : ''}>${I.cal}<span>Your phone's calendar does the reminding. After saving, Today hands you the calendar file.</span></p>
     ${id ? `<div class="delzone" data-del>${delHtml(F)}</div>` : ''}
   </form>
   <footer class="ffoot"><button type="submit" form="medform" class="btn btn--sun btn--block btn--lg sq" data-save data-fid="save">${id ? 'Save changes' : 'Add to my day'}</button></footer>
@@ -1074,7 +1077,7 @@ function formPage(el, id, re) {
     const v = F.mode;
     setSeg($('[data-seg="mode"]'), v);
     show('[data-wrap="times"]', v === 'times'); show('[data-wrap="every"]', v === 'every'); show('[data-wrap="prn"]', v === 'asneeded');
-    show('[data-wrap="days"]', v !== 'asneeded'); show('[data-wrap="remind"]', v !== 'asneeded');
+    show('[data-wrap="days"]', v !== 'asneeded'); show('[data-wrap="calnote"]', v !== 'asneeded');
   };
   const setLimsOpen = open => {
     F.limsOpen = open;
@@ -1183,9 +1186,8 @@ function formPage(el, id, re) {
       }
       if (name === 'ends') {
         F.endOn = v === 'date'; show('[data-wrap="end"]', F.endOn);
-        $('[data-endhelp]').textContent = F.endOn ? 'After the last day its alarms go quiet and it moves to Finished.' : 'Keeps going until you nap or remove it.';
+        $('[data-endhelp]').textContent = F.endOn ? END_HELP : 'Keeps going until you nap or remove it.';
       }
-      if (name === 'remind') { F.remind = v; $('[data-remindhelp]').textContent = REMIND_HELP[v]; show('[data-wrap="alarm"]', v === 'alarm'); }
       return;
     }
     const t = e.target.closest('[data-act]'); if (!t) return;
@@ -1238,16 +1240,7 @@ function formPage(el, id, re) {
     }
     else if (act === 'fixit') fixIt();
     else if (act === 'unfix') unfix();
-    else if (act === 'sound') {
-      const ids = Object.keys(core.SOUNDS);
-      F.sound = ids[(ids.indexOf(F.sound) + 1) % ids.length];
-      $('[data-soundname]').textContent = core.SOUNDS[F.sound].name;
-      t.setAttribute('aria-label', `Sound: ${core.SOUNDS[F.sound].name}. Tap for the next sound`);
-      if (!core.ringing.length) core.startSound(3, F.sound);
-    } else if (act === 'ring') {
-      F.ringUntil = !F.ringUntil; t.setAttribute('aria-checked', String(F.ringUntil));
-      $('[data-ringhelp]').textContent = F.ringUntil ? 'Keeps ringing for 5 minutes' : 'Otherwise it rings for a minute';
-    } else if (act === 'askdel') { FORM.confirmDel = true; $('[data-del]').innerHTML = delHtml(F); $('[data-act="keep"]').focus(); }
+    else if (act === 'askdel') { FORM.confirmDel = true; $('[data-del]').innerHTML = delHtml(F); $('[data-act="keep"]').focus(); }
     else if (act === 'keep') { FORM.confirmDel = false; $('[data-del]').innerHTML = delHtml(F); $('[data-act="askdel"]').focus(); }
     else if (act === 'dodel') {
       const name = med.name; FORM.key = ''; FORM.confirmDel = false;
@@ -1313,18 +1306,17 @@ function formPage(el, id, re) {
     // a rule picked but not added yet still counts: nobody wants to lose it to a missed tap
     if (F.aptId && F.aptGap && core.medById(F.aptId)) { F.apart = [...F.apart.filter(x => x.id !== F.aptId), { id: F.aptId, gap: F.aptGap }]; F.aptId = ''; F.aptGap = 0; }
     const data = formData(F), stillFailing = !!chkModel(F);
-    if (!core.ringing.length) core.stopSound();
-    if (F.sound !== core.S.settings.sound && core.SOUNDS[F.sound]) core.setSetting('sound', F.sound);
     core.upsertMed(data, id || undefined);
     FORM.key = '';
-    ctx.toast(stillFailing ? 'Saved. Your limits still say no to these times.' : id ? 'Changes saved.' : data.mode === 'asneeded' ? `${data.name} waits Off the arc.` : `${data.name} is on the arc.`);
+    const calHint = core.calendarState() === 'stale' ? ' Your calendar needs the new file.' : '';
+    ctx.toast((stillFailing ? 'Saved. Your limits still say no to these times.' : id ? 'Changes saved.' : data.mode === 'asneeded' ? `${data.name} waits Off the arc.` : `${data.name} is on the arc.`) + calHint);
     ctx.go(FORM.returnTo);
   });
-  return { destroy() { if (!core.ringing.length) core.stopSound(); } };
 }
+const END_HELP = 'After the last day it leaves the arc and moves to Finished.';
 function delHtml(F) {
   if (!FORM.confirmDel) return `<button type="button" class="btn btn--danger btn--block sq" data-act="askdel" data-fid="askdel">Delete this medication</button>`;
-  return `<div class="confirm" role="alert"><p>Delete ${E(F.name || 'this medication')} and all its alarms? Its past doses leave Stats too.</p>
+  return `<div class="confirm" role="alert"><p>Delete ${E(F.name || 'this medication')}? Its past doses leave Stats too.</p>
     <div class="btn-row"><button type="button" class="btn btn--ghost sq" data-act="keep" data-fid="keep">Keep it</button><button type="button" class="btn btn--danger-solid sq" data-act="dodel" data-fid="dodel">Delete</button></div></div>`;
 }
 
@@ -1349,7 +1341,7 @@ const pageMeds = page('meds', (el, arg, re) => {
           <p class="mc__ln mc__sched">${E(sched)}</p>
           ${limited(m) ? `<p class="mc__ln mc__lim">${I.shield}${E(core.limitText(m))}</p>` : ''}
           ${m.note ? `<p class="mc__ln">${E(m.note)}</p>` : ''}</div></div>
-      ${conf ? `<div class="confirm" role="alert"><p>Say goodbye to ${E(m.name)}? Its alarms leave with it, and its past doses leave Stats.</p>
+      ${conf ? `<div class="confirm" role="alert"><p>Say goodbye to ${E(m.name)}? Its past doses leave Stats too.</p>
           <div class="btn-row"><button type="button" class="btn btn--ghost btn--sm sq" data-act="keep" data-id="${E(m.id)}" data-fid="keep-${E(m.id)}">Keep it</button><button type="button" class="btn btn--danger-solid btn--sm sq" data-act="remove" data-id="${E(m.id)}" data-fid="rm-${E(m.id)}">Remove</button></div></div>`
         : `<div class="mc__acts"><a class="btn btn--ghost btn--sm sq" href="#/edit/${encodeURIComponent(m.id)}" aria-label="Edit ${E(m.name)}" data-fid="edit-${E(m.id)}">Edit</a>
           <button type="button" class="btn btn--ghost btn--sm sq" data-act="nap" data-id="${E(m.id)}" data-fid="nap-${E(m.id)}" aria-label="${m.paused ? 'Wake up' : 'Nap'} ${E(m.name)}">${m.paused ? 'Wake up' : 'Nap'}</button><span class="sp"></span>
@@ -1375,7 +1367,7 @@ const pageMeds = page('meds', (el, arg, re) => {
     const redraw = focusSel => { ctx.go('#/meds'); if (focusSel) el.querySelector(focusSel)?.focus(); };
     if (t.dataset.act === 'nap') {
       core.setPaused(id, !m.paused);
-      ctx.toast(m.paused ? `${m.name} is napping. No alarms until you wake it.` : `${m.name} is back on the arc.`);
+      ctx.toast(m.paused ? `${m.name} is napping. It's off the arc until you wake it.` : `${m.name} is back on the arc.`);
     } else if (t.dataset.act === 'ask') { MEDS.confirm = id; redraw(`[data-fid="keep-${CSS.escape(id)}"]`); }
     else if (t.dataset.act === 'keep') { MEDS.confirm = null; redraw(`[data-fid="ask-${CSS.escape(id)}"]`); }
     else if (t.dataset.act === 'remove') {
@@ -1483,91 +1475,87 @@ const pageStats = page('stats', (el, arg, re) => {
 // =====================================================================
 // A06 SETTINGS + first-run WELCOME + THEME page
 // =====================================================================
-const SET = { howOpen: false, calOpen: false, confirm: null, file: null };
-function setupState() {
-  const perm = core.notifPermission();
-  return { perm, notif: perm === 'granted', installed: ctx.standalone() || !!ui.installed, tested: !!ui.tested };
+const SET = { howOpen: false, calOpen: false, confirm: null, file: null, arg: '' };
+const installed = () => ctx.standalone() || !!ui.installed;
+const stampTag = t => `<span class="tag tag--taken stamp">${t}</span>`;
+// "Put Pillbell on your home screen": shared by Welcome and Settings
+function installParts() {
+  if (ctx.standalone()) return { body: `<p>Pillbell is on your home screen. Nice.</p>`, btn: '' };
+  const steps = ctx.isIOS
+    ? `<li>In Safari, tap Share.</li><li>Choose Add to Home Screen, then Add.</li><li>Open Pillbell from the new icon.</li>`
+    : `<li><b>iPhone:</b> Share, then Add to Home Screen.</li><li><b>Android:</b> the menu, then Install app.</li><li>Open Pillbell from the new icon.</li>`;
+  const body = `<p>One tap to open, like any other app.</p>
+    ${SET.howOpen ? `<ol class="steps" id="how-steps">${steps}</ol>` : ''}
+    <button type="button" class="lnk" data-act="how" data-fid="how" aria-expanded="${SET.howOpen}"${SET.howOpen ? ' aria-controls="how-steps"' : ''}>${SET.howOpen ? 'Hide the steps' : 'Show me how'}</button>`;
+  const btn = installed() ? '' : ctx.canInstall() ? `<button type="button" class="btn btn--sun btn--sm sq" data-act="install" data-fid="install">Install</button>`
+    : `<button type="button" class="btn btn--ghost btn--sm sq" data-act="didit" data-fid="didit" aria-label="Done: Pillbell is on my home screen">Done</button>`;
+  return { body, btn };
 }
-const BELL_BTN = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-bellic><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg>`;
+// First run: two steps. The calendar is the reminder; Pillbell keeps the log and the limits.
 function setupHtml() {
-  const s = setupState(), n = [s.notif, s.installed, s.tested].filter(Boolean).length;
-  let notifBody, notifBtn = '';
-  if (s.perm === 'granted') notifBody = `<p>On. Your phone and browser still have the final say, so keep Pillbell's notifications allowed.</p>`;
-  else if (s.perm === 'default') {
-    notifBody = `<p>So the alarm can ring when the app is closed. Your phone and browser have the final say; if they block it, we'll show you how to switch it back on.</p>`;
-    notifBtn = `<button type="button" class="btn btn--sun btn--sm sq" data-act="notif" data-fid="notif">Allow</button>`;
-  } else if (s.perm === 'denied') notifBody = `<p>Blocked for now, so Pillbell can only ring while it's open. To switch it back on, open this site's settings in your browser (the icon next to the address bar, or your phone's Settings, then Notifications) and allow notifications.</p>`;
-  else notifBody = ctx.isIOS && !ctx.standalone()
-    ? `<p>On iPhone, notifications only work once Pillbell is on your home screen. Do step 2 first, then open Pillbell from its icon.</p>`
-    : `<p>This browser can't show notifications, so Pillbell can only ring while it's open.</p>`;
-  let installBody, installBtn = '';
-  if (ctx.standalone()) installBody = `<p>Pillbell is on your home screen. Nice.</p>`;
-  else {
-    const steps = ctx.isIOS
-      ? `<li>In Safari, tap Share.</li><li>Choose Add to Home Screen, then Add.</li><li>Open Pillbell from the new icon.</li>`
-      : `<li><b>iPhone:</b> Share, then Add to Home Screen.</li><li><b>Android:</b> the menu, then Install app.</li><li>Open Pillbell from the new icon.</li>`;
-    installBody = `<p>Phones nap apps that live in a browser tab.</p>
-      ${SET.howOpen ? `<ol class="steps" id="how-steps">${steps}</ol>` : ''}
-      <button type="button" class="lnk" data-act="how" data-fid="how" aria-expanded="${SET.howOpen}"${SET.howOpen ? ' aria-controls="how-steps"' : ''}>${SET.howOpen ? 'Hide the steps' : 'Show me how'}</button>`;
-    if (!s.installed) installBtn = ctx.canInstall() ? `<button type="button" class="btn btn--sun btn--sm sq" data-act="install" data-fid="install">Install</button>`
-      : `<button type="button" class="btn btn--ghost btn--sm sq" data-act="didit" data-fid="didit" aria-label="Done: Pillbell is on my home screen">Done</button>`;
-  }
-  const stamp = t => `<span class="tag tag--taken stamp">${t}</span>`;
+  const cal = core.calendarState() === 'ok', home = installed(), n = [cal, home].filter(Boolean).length, ins = installParts();
   return `<section class="card setup" aria-labelledby="setup-h">
-    <div class="setup__hd"><h2 class="k" id="setup-h">Getting set up</h2><span class="setup__n" aria-live="polite">${n} of 3</span>
-      <span class="pips" aria-hidden="true">${[s.notif, s.installed, s.tested].map(d => `<i${d ? ' class="on"' : ''}></i>`).join('')}</span></div>
-    <div class="srow"><span class="srow__n" aria-hidden="true">1</span><div class="srow__b"><h3>Allow reminders</h3>${notifBody}</div>${s.notif ? stamp('ON') : notifBtn}</div>
-    <div class="srow"><span class="srow__n" aria-hidden="true">2</span><div class="srow__b"><h3>Put Pillbell on your home screen</h3>${installBody}</div>${s.installed ? stamp('DONE') : installBtn}</div>
-    <div class="srow"><span class="srow__n" aria-hidden="true">3</span><div class="srow__b"><h3>Test the ding</h3><p>Turn the volume up first. <button type="button" class="lnk lnk--in" data-act="fullalarm" data-fid="fullalarm">See the full alarm</button></p></div>
-      ${s.tested ? stamp('HEARD IT') : ''}<button type="button" class="btn btn--ghost btn--icon sq" data-act="ding" data-fid="ding" aria-label="Ding me now">${BELL_BTN}</button></div>
+    <div class="setup__hd"><h2 class="k" id="setup-h">Getting set up</h2><span class="setup__n" aria-live="polite">${n} of 2</span>
+      <span class="pips" aria-hidden="true">${[cal, home].map(d => `<i${d ? ' class="on"' : ''}></i>`).join('')}</span></div>
+    <div class="srow"><span class="srow__n" aria-hidden="true">1</span><div class="srow__b"><h3>Reminders live in your calendar</h3>
+      <p>Your phone's calendar rings even when the phone is locked. Add your meds, then tap Add to calendar on Today. Pillbell keeps the log and the limits.</p></div>${cal ? stampTag('DONE') : ''}</div>
+    <div class="srow"><span class="srow__n" aria-hidden="true">2</span><div class="srow__b"><h3>Put Pillbell on your home screen</h3>${ins.body}</div>${home ? stampTag('DONE') : ins.btn}</div>
   </section>`;
 }
+const CAL_STATE = {
+  ok: ['taken', 'UP TO DATE', 'Your calendar matches your meds. Lost it? Delete the Pillbell calendar, then add the file again.', 'Download again', 'btn--ghost'],
+  stale: ['hold', 'NEEDS UPDATING', 'Your meds changed since the last file. Delete the Pillbell calendar and add the new file.', 'Get the new file', 'btn--sun'],
+  none: ['idle', 'NOT ADDED', 'Not added yet. One file, every scheduled dose.', 'Add to calendar', 'btn--sun'],
+  empty: ['idle', 'NOTHING TO ADD', 'No scheduled meds yet. Add one with set times and it goes in the file.', '', '']
+};
+function calCardHtml() {
+  const [tk, tt, txt, label, cls] = CAL_STATE[core.calendarState()];
+  return `<h2 class="k sec" id="cal-sec">Reminders</h2>
+    <section class="card calc" aria-labelledby="calc-h">
+      <div class="calc__hd"><span class="calc__ic" aria-hidden="true">${I.cal}</span><h3 id="calc-h">Your phone's calendar</h3><span class="tag tag--${tk}">${tt}</span></div>
+      <p class="calc__lead">It does the ringing, even when your phone is locked. Pillbell keeps the log, the limits and the keep-apart rules.</p>
+      <p class="calc__state" role="status">${txt}</p>
+      ${label ? `<button type="button" class="btn ${cls} btn--block btn--sm sq calc__btn" data-act="ics" data-fid="ics">${label}</button>` : ''}
+      <p class="calc__prn">As-needed meds aren't in the calendar. Log them in Pillbell when you take one.</p>
+      <details class="cal"${SET.calOpen ? ' open' : ''} data-cal>
+        <summary class="cal__sum" data-fid="cal"><span>Keep it in its own calendar</span>${I.down}</summary>
+        <div class="cal__body">
+          <p>Every event is labelled Pillbell, so one search finds them all.</p>
+          <h4 class="k">iPhone</h4>
+          <p>In Calendar, tap Calendars, Add Calendar, name it Pillbell. Open the file, tap Add All and choose Pillbell. To remove everything, delete that calendar.</p>
+          <h4 class="k">Android</h4>
+          <p>On calendar.google.com: Settings, Add calendar, Create new calendar named Pillbell. Then Import &amp; export, pick the file and choose Pillbell. Set that calendar's default notification to 0 minutes so each dose alerts you. To remove everything, delete that calendar.</p>
+          <p class="cal__tip">Changed your meds? Delete the Pillbell calendar and import the new file.</p>
+        </div>
+      </details>
+    </section>`;
+}
+function homeCardHtml() {
+  const ins = installParts();
+  return `<h2 class="k sec">Home screen</h2>
+    <div class="card list"><div class="srow"><div class="srow__b"><h3>Put Pillbell on your home screen</h3>${ins.body}</div>${installed() ? stampTag('DONE') : ins.btn}</div></div>`;
+}
 async function setupAction(act, t, redraw) {
-  if (act === 'notif') {
-    const p = await core.askNotify();
-    if (p === 'granted') { core.scheduleAhead(); ctx.toast('Reminders are on.'); }
-    else if (p === 'denied') ctx.toast('Notifications are blocked. Pillbell rings while it is open.');
-    redraw('notif');
-  } else if (act === 'install') { await ctx.install(); redraw(); }
+  if (act === 'install') { await ctx.install(); redraw(); }
   else if (act === 'how') { SET.howOpen = !SET.howOpen; redraw('how'); }
   else if (act === 'didit') { ui.installed = true; saveUi(); SET.howOpen = false; redraw('how'); }
-  else if (act === 'ding') {
-    if (!core.ringing.length) core.startSound(3);
-    ui.tested = true; saveUi(); redraw('ding');
-    replay(document.querySelector('[data-bellic]'), 'ding');
-  } else if (act === 'fullalarm') { ui.tested = true; saveUi(); core.testAlarm(); }
   else return false;
   return true;
 }
 
 const pageSettings = page('settings', (el, arg, re) => {
   let alive = true;
-  if (!re) { SET.confirm = null; SET.file = null; SET.calOpen = false; }
+  const fresh = !re || SET.arg !== arg;   // #/settings/cal (from Today) opens the calendar steps
+  SET.arg = arg;
+  if (fresh) { SET.confirm = null; SET.file = null; SET.calOpen = arg === 'cal'; }
   function draw(intro, focusFid) {
     if (!alive) return;
     const S = core.S.settings, theme = ctx.THEMES.find(t => t.id === S.theme) || ctx.THEMES[0];
     const conf = SET.confirm;
     el.innerHTML = `<div class="app"><div class="pg${intro ? ' enter' : ''}" data-scroll>
       ${hdr('Fine-tuning', 'Settings')}
-      ${setupHtml()}
-      <h2 class="k sec">Alarm</h2>
-      <div class="card list">
-        <div class="srow srow--col"><h3>Sound</h3><div class="chips" role="group" aria-label="Alarm sound">${Object.entries(core.SOUNDS).map(([id, s]) => `<button type="button" class="chip chip--sm sq" data-act="sound" data-v="${id}" data-fid="snd-${id}" aria-pressed="${S.sound === id}">${E(s.name)}</button>`).join('')}</div></div>
-        <div class="srow srow--col"><h3>Snooze length</h3><p>How long "more minutes" waits before ringing again.</p>
-          <div class="chips" role="group" aria-label="Snooze length">${[5, 10, 15, 30].map(n => `<button type="button" class="chip chip--sm sq" data-act="snooze" data-v="${n}" data-fid="snz-${n}" aria-pressed="${S.snooze === n}">${n} min</button>`).join('')}</div></div>
-        <div class="srow srow--cal"><div class="srow__b"><h3>Backup alarm in your calendar</h3><p>Adds every dose as a calendar event, all labelled Pillbell. Calendar alerts ring even when the phone is locked, where the app's own alarm may not.</p></div><button type="button" class="btn btn--ghost btn--sm sq" data-act="ics" data-fid="ics" aria-label="Add a backup alarm to your calendar">Add</button></div>
-        <details class="cal"${SET.calOpen ? ' open' : ''} data-cal>
-          <summary class="cal__sum" data-fid="cal"><span>Keep it in its own calendar</span>${I.down}</summary>
-          <div class="cal__body">
-            <p>Every event is labelled Pillbell, so one search finds them all.</p>
-            <h4 class="k">iPhone</h4>
-            <p>In Calendar, tap Calendars, Add Calendar, name it Pillbell. Open the file, tap Add All and choose Pillbell. To remove everything, delete that calendar.</p>
-            <h4 class="k">Android</h4>
-            <p>On calendar.google.com: Settings, Add calendar, Create new calendar named Pillbell. Then Import &amp; export, pick the file and choose Pillbell. Set that calendar's default notification to 0 minutes so each dose alerts you. To remove everything, delete that calendar.</p>
-            <p class="cal__tip">Changed your meds? Delete the Pillbell calendar and import the new file.</p>
-          </div>
-        </details>
-      </div>
+      ${calCardHtml()}
+      ${homeCardHtml()}
       <h2 class="k sec">Your data</h2>
       <div class="card list">
         <div class="srow"><div class="srow__b"><h3>Save a backup</h3><p>A small file with your meds and history.</p></div><button type="button" class="btn btn--ghost btn--sm sq" data-act="export" data-fid="export" aria-label="Save a backup">Save</button></div>
@@ -1585,10 +1573,11 @@ const pageSettings = page('settings', (el, arg, re) => {
         <svg width="56" height="40" viewBox="0 0 56 40" aria-hidden="true" focusable="false"><rect x=".75" y=".75" width="54.5" height="38.5" rx="8" fill="#FBEFD9" stroke="#1B2440" stroke-width="1.5"/><path d="M6 32H50M12 32A16 16 0 0 1 44 32" fill="none" stroke="#1B2440" stroke-width="1.5"/><circle cx="20" cy="22" r="5" fill="#F26B3A"/></svg>
         <span class="linkrow__t"><b>Theme</b><span>${E(theme.name)}</span></span>${I.chev}</a>
       <div class="privacy">${I.lock}<p>Everything stays on this phone. No account, no cloud, no tracking.</p></div>
-      <p class="small fine">Pillbell is a reminder, not medical advice. Your doctor or pharmacist has the last word.</p>
+      <p class="small fine">Pillbell is a planner and a log, not medical advice. Your doctor or pharmacist has the last word.</p>
     </div>${nav('settings')}</div>`;
     const r = el.querySelector('.app');
     if (focusFid) r.querySelector(`[data-fid="${focusFid}"]`)?.focus({ preventScroll: true });
+    else if (fresh && arg === 'cal') nextFrame(() => r.querySelector('#cal-sec')?.scrollIntoView({ block: 'start', behavior: rm() ? 'auto' : 'smooth' }));
     r.querySelector('[data-cal]').addEventListener('toggle', e => { SET.calOpen = e.target.open; });
     r.querySelector('[data-file]').addEventListener('change', e => {
       const f = e.target.files[0]; if (!f) return;
@@ -1598,9 +1587,7 @@ const pageSettings = page('settings', (el, arg, re) => {
       const t = e.target.closest('[data-act]'); if (!t) return;
       const act = t.dataset.act;
       if (await setupAction(act, t, f => draw(false, f))) return;
-      if (act === 'sound') { core.setSetting('sound', t.dataset.v); if (!core.ringing.length) core.startSound(3, t.dataset.v); }
-      else if (act === 'snooze') core.setSetting('snooze', Number(t.dataset.v));
-      else if (act === 'ics') { if (core.exportIcs()) ctx.toast('Calendar file saved. Open it to add the doses.'); else ctx.toast('Nothing to add yet. Add a med first.'); }
+      if (act === 'ics') addToCalendar();
       else if (act === 'export') { core.exportBackup(); ctx.toast('Backup saved to your downloads.'); }
       else if (act === 'import') { const f = r.querySelector('[data-file]'); f.value = ''; f.click(); }
       else if (act === 'cancel') { const was = SET.confirm; SET.confirm = null; SET.file = null; draw(false, was === 'wipe' ? 'wipe' : 'import'); }
@@ -1620,8 +1607,8 @@ const pageSettings = page('settings', (el, arg, re) => {
       }
     });
   }
-  draw(!re);
-  return { destroy() { alive = false; if (!core.ringing.length) core.stopSound(); } };
+  draw(fresh);
+  return { destroy() { alive = false; } };
 });
 
 const pageWelcome = page('welcome', (el, arg, re) => {
@@ -1629,9 +1616,9 @@ const pageWelcome = page('welcome', (el, arg, re) => {
   function draw(intro, focusFid) {
     if (!alive) return;
     el.innerHTML = `<div class="app"><div class="pg${intro ? ' enter' : ''}" data-scroll>
-      ${hdr('Welcome to Pillbell', 'Quick setup', `<p class="sub">Three taps and the sun's ready to rise.</p>`)}
+      ${hdr('Welcome to Pillbell', 'Quick setup', `<p class="sub">Two steps and the sun's ready to rise.</p>`)}
       ${setupHtml()}
-      <p class="small fine">Pillbell is a reminder, not medical advice. Your doctor or pharmacist has the last word.</p>
+      <p class="small fine">Pillbell is a planner and a log, not medical advice. Your doctor or pharmacist has the last word.</p>
     </div>
     <footer class="wfoot"><button type="button" class="btn btn--sun btn--block btn--lg sq" data-act="first" data-fid="first">Add my first med</button>
       <button type="button" class="lnk wfoot__skip" data-act="skip" data-fid="skip">Skip for now</button></footer></div>`;
@@ -1653,7 +1640,7 @@ const pageThemes = page('themes', (el, arg, re) => {
   const curOk = ctx.THEMES.some(x => x.id === cur && x.ready);
   el.innerHTML = `<div class="app"><div class="pg${re ? '' : ' enter'}" data-scroll>
     <header class="phd phd--back"><a class="xbtn sq" href="#/settings" aria-label="Back to settings" data-fid="back">${I.back}</a><div class="phd__txt"><p class="k">Settings</p><h1 class="title">Theme</h1></div></header>
-    <p class="sub">Same meds, same alarms. Just a different sky.</p>
+    <p class="sub">Same meds, same log. Just a different sky.</p>
     ${ctx.THEMES.map((t, i) => {
       const sw = t.swatch || [], on = t.id === cur || (!curOk && i === 0);
       return `<button type="button" class="card tc sq${on ? ' is-on' : ''}${t.ready ? '' : ' is-soon'}${re ? '' : ' rise'}" style="animation-delay:${i * 60}ms" data-act="wear" data-id="${E(t.id)}" data-fid="wear-${E(t.id)}"
@@ -1673,118 +1660,6 @@ const pageThemes = page('themes', (el, arg, re) => {
     ctx.toast('New look on.');
   });
 });
-
-// =====================================================================
-// A03 ALARM (inside #ring)
-// =====================================================================
-let ringObs = null;
-function clearResult() { document.querySelectorAll('.sa-result').forEach(n => n.remove()); }
-function showResult(title, text, face = 'happy') {
-  clearResult();
-  const r = document.createElement('div');
-  r.className = 'sa-result'; r.setAttribute('role', 'dialog'); r.setAttribute('aria-modal', 'true'); r.setAttribute('aria-label', title);
-  r.innerHTML = `<div class="sa-result__in up" role="status">
-      <svg width="150" height="150" viewBox="-75 -75 150 150" aria-hidden="true" focusable="false"><g class="rays fb"><path d="M0 -50v-14M0 50v14M-50 0h-14M50 0h14M36 36l9 9M-36 -36l-9 -9M36 -36l9 -9M-36 36l-9 9" stroke="#1B2440" stroke-width="4" stroke-linecap="round"/></g><circle r="42" fill="#F2B84B" stroke="#1B2440" stroke-width="3"/><path d="${FACE[face]}" fill="#1B2440" stroke="#1B2440" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <h1 class="sa-result__t">${E(title)}</h1><p class="sa-result__x">${E(text)}</p></div>
-    <button type="button" class="btn btn--navy btn--block btn--lg sq" data-back>Back to today</button>`;
-  setMeta(META_ALARM);
-  let tm;
-  const close = goToday => { clearTimeout(tm); r.remove(); setMeta(META.base); if (goToday) ctx.go('#/today'); };
-  r.querySelector('[data-back]').addEventListener('click', () => close(true));
-  r.addEventListener('keydown', e => { if (e.key === 'Escape') close(false); });
-  document.body.append(r);
-  r.querySelector('[data-back]').focus();
-  tm = setTimeout(() => { if (r.isConnected) close(false); }, 7000);
-}
-function alarm(el, c, items) {
-  bind(c);
-  clearResult();
-  WHOA.open?.cancel();
-  const list = (items || []).filter(Boolean).map(it => {
-    // would logging this dose now break a limit? (HOLD UP strip + the sheet on Gulped it)
-    const k = !it.test && limited(it.med) ? core.checkTake(it.med.id, { skipKey: it.key }) : null;
-    return { ...it, hold: k && !k.ok ? k : null };
-  });
-  if (!list.length) return;
-  const n = list.length, test = list.every(i => i.test), first = list[0];
-  const snoozeMin = core.S.settings.snooze;
-  const shown = list.slice(0, 3), multi = n > 1;
-  setMeta(META_ALARM);
-  el.innerHTML = `<div class="al ring${first.hold ? ' is-hold' : ''}">
-    <p class="k al__eb">Psst... it's pill o'clock</p>
-    <p class="al__time time">${E(first.time)}</p>
-    <svg class="al__art" width="220" height="150" viewBox="0 0 220 150" aria-hidden="true" focusable="false">
-      <path d="M10 140H210" stroke="#1B2440" stroke-width="2"/><path d="M30 140A80 80 0 0 1 190 140" fill="none" stroke="#1B2440" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round"/>
-      <g class="wave"><path d="M48 52a70 70 0 0 0 0 40M172 52a70 70 0 0 1 0 40"/></g>
-      <g class="wave wave2"><path d="M34 42a90 90 0 0 0 0 60M186 42a90 90 0 0 1 0 60"/></g>
-      <g class="alarm-sun"><g transform="translate(110 72)"><g class="rays rays--fast fb"><path d="M0 -44v-12M0 44v12M-44 0h-12M44 0h12M31 31l8 8M-31 -31l-8 -8M31 -31l8 -8M-31 31l-8 8" stroke="#1B2440" stroke-width="4" stroke-linecap="round"/></g>
-        <circle r="38" fill="#F2B84B" stroke="#1B2440" stroke-width="3"/><circle cx="-12" cy="-6" r="4" fill="#1B2440"/><circle cx="12" cy="-6" r="4" fill="#1B2440"/><ellipse cx="0" cy="13" rx="9" ry="8" fill="#1B2440"/></g></g>
-    </svg>
-    <div class="al__cards${multi ? ' multi' : ''}">${shown.map((it, i) => {
-      const sub = [it.test ? it.med.dose : core.doseText(it.med), it.med.note].filter(Boolean).join(', ');
-      const H = i === 0 && !multi ? 'h1' : 'h2';
-      let hold = '';
-      if (it.hold) {
-        const k = it.hold, mx = k.problems.find(p => p.type === 'max'), gp = k.problems.find(p => p.type === 'gap'), ap = k.problems.find(p => p.type === 'apart');
-        const txt = multi ? 'Over your limit right now.' : mx ? `That would make ${amt(mx.after, k.unit)} in 24 h, over your ${amt(mx.max, k.unit)} max.`
-          : gp ? `Only ${durText(Math.max(1, (Date.now() - gp.last) / 60e3))} since the last one. Your gap is ${core.gapText(gp.gap)}.`
-            : ap ? `You logged ${ap.other} at ${core.hm(new Date(ap.last))}. Keep them ${core.gapText(ap.gap)} apart, so next from ${clockAt(ap.next)}.`
-              : 'Over your limit right now.';
-        hold = `<p class="al__hold" id="al-hold-${i}"><b>HOLD UP</b>${E(txt)}</p>`;
-      }
-      return `<div class="al__card up" style="animation-delay:${i * 80}ms">${medDot(it.med.color, 28)}<div class="al__ct">
-        <${H}>${E(it.med.name)}</${H}>${sub || multi ? `<p>${E([sub, multi ? it.time : ''].filter(Boolean).join(' · '))}</p>` : ''}${hold}</div></div>`;
-    }).join('')}${n > 3 ? `<p class="al__more">+${n - 3} more due now: ${E(list.slice(3).map(i => i.med.name).join(', '))}</p>` : ''}</div>
-    <div class="al__acts">
-      <button type="button" class="btn btn--navy btn--xl btn--block sq" data-act="gulp"${shown.some(i => i.hold) ? ` aria-describedby="${shown.map((it, i) => it.hold ? `al-hold-${i}` : '').filter(Boolean).join(' ')}"` : ''}>${multi ? `Gulped all ${n}` : 'Gulped it'}</button>
-      <div class="al__row"><button type="button" class="btn btn--line sq" data-act="snooze">${snoozeMin} more minutes</button><button type="button" class="btn btn--line sq" data-act="skip">${multi ? 'Skip these' : 'Skip this one'}</button></div>
-    </div>
-  </div>`;
-  el.setAttribute('aria-label', test ? 'Test ding' : `Pill o'clock: ${list.map(i => i.med.name).join(', ')}`);
-  ringObs?.disconnect();
-  ringObs = new MutationObserver(() => { if (el.hidden) { ringObs.disconnect(); ringObs = null; if (!document.querySelector('.sa-result')) setMeta(META.base); } });
-  ringObs.observe(el, { attributes: true, attributeFilter: ['hidden'] });
-  const box = el.querySelector('.al');
-  // Take doses off the ringing list without logging them: they stay DUE on Today and do not ring again.
-  const release = keys => { core.snooze(keys); keys.forEach(k => { delete core.S.snooze[k]; }); core.save(); };
-  const label = arr => arr.length > 1 ? plural(arr.length, 'dose') : `${arr[0].med.name} ${arr[0].time}`;
-  box.addEventListener('click', async e => {
-    const t = e.target.closest('[data-act]'); if (!t || WHOA.open) return;
-    box.classList.remove('ring');
-    if (t.dataset.act === 'gulp') {
-      const held = list.filter(i => i.hold), ok = list.filter(i => !i.hold);
-      if (!held.length) {
-        list.forEach(i => core.answer(i.key, 'taken'));
-        showResult(test ? "That's the ding." : 'Down the hatch.', test ? 'Test done. Nothing was logged.' : multi ? `All ${n} logged. The sun approves.` : `${first.med.name} ${first.time} is on the arc.`);
-        return;
-      }
-      core.stopSound(); navigator.vibrate?.(0);   // the user has responded
-      const mixed = ok.length > 0;
-      const v = await whoa({ items: held.map(i => ({ med: i.med, c: i.hold })), inertEl: box, opener: t,
-        primary: mixed ? `Log the other ${ok.length}` : 'Not now', secondary: multi ? `Log all ${n} anyway` : 'Log it anyway' });
-      if (!core.ringing.some(k => list.some(i => i.key === k))) return;   // answered elsewhere meanwhile
-      if (v === 'secondary') {
-        list.forEach(i => core.answer(i.key, 'taken'));
-        showResult('Down the hatch.', multi ? `All ${n} logged, over your limit.` : `${first.med.name} ${first.time} is on the arc, over your limit.`);
-      } else if (v === 'primary' && mixed) {
-        ok.forEach(i => core.answer(i.key, 'taken'));
-        release(held.map(i => i.key));
-        showResult('Down the hatch.', `${label(ok)} logged. ${label(held)} ${held.length > 1 ? 'stay' : 'stays'} on today. Nothing else was logged.`);
-      } else if (!mixed) {
-        release(held.map(i => i.key));
-        showResult(held.length > 1 ? 'Holding those.' : 'Holding that one.', `${label(held)} ${held.length > 1 ? 'stay' : 'stays'} on today. Nothing was logged.`, 'flat');
-      } else box.classList.add('ring');   // mixed + Escape / scrim: back on the alarm, nothing logged yet
-    } else if (t.dataset.act === 'snooze') {
-      const back = core.hm(new Date(Date.now() + snoozeMin * 60e3));
-      core.snooze();
-      showResult('Snoozing.', test ? 'Test done. Nothing was logged.' : `Back at ${back}, same sun, same spot.`, 'flat');
-    } else if (t.dataset.act === 'skip') {
-      core.skip();
-      showResult('Skipped.', test ? 'Test done. Nothing was logged.' : `No judgement here. ${multi ? 'They stay' : 'It stays'} on the arc as skipped.`, 'shrug');
-    }
-  });
-  requestAnimationFrame(() => el.querySelector('[data-act="gulp"]')?.focus({ preventScroll: true }));
-}
 
 // ---------- leave animation (main.js awaits it before drawing the next page) ----------
 function leave(el, from, to) {
@@ -1810,6 +1685,5 @@ export default {
     themes: pageThemes,
     welcome: pageWelcome
   },
-  alarm,
   leave
 };

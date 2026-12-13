@@ -1,9 +1,9 @@
-// Pillbell core: everything that is not drawing. Storage, schedule, ringing, notifications, files.
+// Pillbell core: everything that is not drawing. Storage, schedule, limits, calendar file, backups.
 // All data lives in this browser's localStorage. Nothing is sent anywhere.
 
 const KEY = 'pillbell.v2';
 const OLD_KEY = 'pillbell.v1';
-export const WINDOW = 2 * 3600e3;   // a dose can still ring up to 2 h after its time
+export const WINDOW = 2 * 3600e3;   // a dose counts as due for 2 h after its time, then as missed
 export const COLORS = ['#FF9A52', '#FFD84A', '#7CCBFF', '#B79CFF', '#FF8FC7', '#7FE0A8', '#FF6B6B', '#FFFFFF'];
 export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const FORMS = ['Tablet', 'Capsule', 'Liquid', 'Drops'];
@@ -21,7 +21,7 @@ const toMin = t => { const [h, m] = String(t).split(':').map(Number); return (h 
 const fromMin = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 
 // ---------- state ----------
-const fresh = () => ({ meds: [], log: {}, extra: [], snooze: {}, rung: {}, settings: { theme: 'gumball', sound: 'chime', snooze: 10 } });
+const fresh = () => ({ meds: [], log: {}, extra: [], settings: { theme: 'gumball', cal: '' } });
 
 export function normalizeMed(m) {
   const days = Array.isArray(m.days) ? m.days.map(Number).filter(d => d >= 0 && d < 7) : [0, 1, 2, 3, 4, 5, 6];
@@ -50,8 +50,6 @@ export function normalizeMed(m) {
     until: /^\d\d:\d\d$/.test(m.until) ? m.until : '22:00',
     days: days.length ? [...new Set(days)].sort() : [0, 1, 2, 3, 4, 5, 6],
     end: /^\d{4}-\d\d-\d\d$/.test(m.end || '') ? m.end : '',
-    remind: ['alarm', 'notify', 'silent'].includes(m.remind) ? m.remind : 'alarm',
-    ringUntil: m.ringUntil !== false,
     paused: !!m.paused,
     apart: cleanApart(m.apart, m.id),
     created: Number(m.created) || Date.now()
@@ -63,7 +61,8 @@ function load() {
     const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD_KEY));
     if (s && Array.isArray(s.meds)) {
       const f = fresh();
-      return { ...f, ...s, meds: s.meds.map(normalizeMed), log: migrateLog(s.log || {}), extra: cleanExtra(s.extra), settings: { ...f.settings, ...(s.settings || {}) } };
+      const st = s.settings || {};   // older versions also kept alarm sound, snooze and ring state: dropped
+      return { ...f, meds: s.meds.map(normalizeMed), log: migrateLog(s.log || {}), extra: cleanExtra(s.extra), settings: { theme: String(st.theme || f.settings.theme), cal: typeof st.cal === 'string' ? st.cal : '', ...(st.onboarded ? { onboarded: true } : {}) } };
     }
   } catch (e) { /* start fresh */ }
   return fresh();
@@ -83,10 +82,9 @@ export function save() {
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 
 (function prune() {
-  const cut = ymd(addDays(new Date(), -120)), keep = ymd(addDays(new Date(), -1));
+  const cut = ymd(addDays(new Date(), -120));
   for (const k of Object.keys(S.log)) if (k.slice(0, 10) < cut) delete S.log[k];
   S.extra = S.extra.filter(e => ymd(new Date(e.t)) >= cut);
-  for (const o of [S.rung, S.snooze]) for (const k of Object.keys(o)) if (k.slice(0, 10) < keep) delete o[k];
   localStorage.setItem(KEY, JSON.stringify(S));
 })();
 
@@ -120,17 +118,13 @@ export function dosesFor(date) {
   return out.sort((a, b) => a.due - b.due || a.med.name.localeCompare(b.med.name));
 }
 export function info(key) {
-  if (key === 'test') return { key, time: hm(new Date()), test: true, med: { name: 'Test ding', dose: 'This is how Pillbell rings', color: COLORS[1], remind: 'alarm' } };
   const [d, id, t] = String(key).split('|');
   const med = medById(id);
   return med ? { key, med, time: t, due: at(new Date(d + 'T00:00'), t) } : null;
 }
-export let ringing = [];
 export function stateOf(d, now = new Date()) {
   const l = S.log[d.key];
   if (l) return l.s;                       // taken | skipped
-  if (ringing.includes(d.key)) return 'due';
-  if (S.snooze[d.key]) return 'snoozed';
   if (now < d.due) return 'upcoming';
   return now - d.due < WINDOW ? 'due' : 'missed';
 }
@@ -138,7 +132,7 @@ export function nextDose(now = new Date()) {
   for (let i = 0; i < 8; i++) {
     for (const d of dosesFor(addDays(now, i))) {
       const st = stateOf(d, now);
-      if (st === 'due' || st === 'snoozed' || st === 'upcoming') return { d, st };
+      if (st === 'due' || st === 'upcoming') return { d, st };
     }
   }
   return null;
@@ -360,35 +354,17 @@ export function takeExtra(id, amt) {
 export function undoExtra(id, t) { S.extra = S.extra.filter(e => !(e.id === id && e.t === t)); save(); }
 
 // ---------- actions ----------
-export function answer(key, s) {
-  if (key !== 'test') S.log[key] = { s, t: Date.now() };
-  delete S.snooze[key];
-  ringing = ringing.filter(k => k !== key);
-  closeNotif(key);
-  if (!ringing.length) stopRing();
-  save();
-}
-export function undo(key) { delete S.log[key]; S.rung[key] = 1; save(); }
+export function answer(key, s) { S.log[key] = { s, t: Date.now() }; save(); }
+export function undo(key) { delete S.log[key]; save(); }
 export function toggleTaken(key) { if (S.log[key]) undo(key); else answer(key, 'taken'); }
-export function snooze(keys = ringing) {
-  const t = Date.now() + S.settings.snooze * 60e3;
-  for (const k of keys) { if (k !== 'test') S.snooze[k] = t; closeNotif(k); }
-  ringing = ringing.filter(k => !keys.includes(k));
-  if (!ringing.length) stopRing();
-  save();
-}
-export function skip(keys = ringing) { for (const k of [...keys]) answer(k, 'skipped'); }
 
 export function upsertMed(data, id) {
-  const now = new Date();
   if (Array.isArray(data.apart) && id) for (const o of S.meds) if (o.id !== id) o.apart = (o.apart || []).filter(r => r.id !== id);
   if (id && medById(id)) {
     Object.assign(medById(id), normalizeMed({ ...medById(id), ...data, id }));
   } else {
     const m = normalizeMed({ ...data, id: uid(), created: Date.now() });
     S.meds.push(m);
-    // doses already past today do not ring for a brand-new medication
-    for (const d of dosesFor(now)) if (d.med === m && d.due <= now) S.rung[d.key] = 1;
     id = m.id;
   }
   save();
@@ -398,167 +374,25 @@ export function removeMed(id) {
   S.meds = S.meds.filter(m => m.id !== id);
   for (const o of S.meds) o.apart = (o.apart || []).filter(r => r.id !== id);
   S.extra = S.extra.filter(e => e.id !== id);
-  ringing = ringing.filter(k => !k.includes(`|${id}|`));
-  if (!ringing.length) stopRing();
   save();
 }
 export function setPaused(id, paused) { const m = medById(id); if (m) { m.paused = paused; save(); } }
 export function setSetting(k, v) { S.settings[k] = v; save(); }
-export function wipe() { const theme = S.settings.theme; S = fresh(); S.settings.theme = theme; ringing = []; stopRing(); save(); }   // keeps the chosen look
+export function wipe() { const theme = S.settings.theme; S = fresh(); S.settings.theme = theme; save(); }   // keeps the chosen look
 
-// ---------- sound ----------
-let ac = null, master = null;
-export const audioReady = () => !!ac && ac.state === 'running';
-export function unlock() {
-  const A = window.AudioContext || window.webkitAudioContext;
-  if (!A) return;
-  if (!ac) ac = new A();
-  if (ac.state !== 'running') ac.resume().catch(() => {});
+// ---------- calendar ----------
+// Reminders live in the phone's own calendar (it rings even when the phone is locked).
+// calSig is a fingerprint of everything the calendar file contains, so the app can tell when
+// the imported calendar no longer matches the medications.
+export function calSig() {
+  return JSON.stringify(S.meds.filter(m => isActive(m) && timesOf(m).length).map(m => [m.id, m.name, m.dose, m.note, timesOf(m), m.days, m.end]).sort());
 }
-['pointerdown', 'keydown', 'touchend'].forEach(e => document.addEventListener(e, unlock, { capture: true, passive: true }));
-function tone(t, f, dur, type, vol) {
-  const o = ac.createOscillator(), g = ac.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
-}
-export const SOUNDS = {
-  chime: { name: 'Soft chime', period: 2, play: t => { tone(t, 1046.5, 1.2, 'sine', .5); tone(t + .25, 784, 1.3, 'sine', .45); tone(t + .5, 1318.5, 1.5, 'sine', .4); } },
-  gumball: { name: 'Gumball clunk', period: 1.6, play: t => { tone(t, 220, .18, 'triangle', .6); tone(t + .12, 660, .25, 'sine', .4); [880, 988, 1175].forEach((f, i) => tone(t + .4 + i * .12, f, .3, 'sine', .35)); } },
-  beeper: { name: 'Beeper', period: 1.2, play: t => { for (let i = 0; i < 3; i++) tone(t + i * .18, 1760, .1, 'square', .16); } },
-  gentle: { name: 'Gentle', period: 3, play: t => [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(t + i * .22, f, 1.1, 'triangle', .45)) }
-};
-export function startSound(seconds, sound = S.settings.sound) {
-  unlock();
-  if (!ac) return;
-  stopSound();
-  master = ac.createGain();
-  const t0 = ac.currentTime + .05;
-  master.gain.setValueAtTime(.35, t0);
-  master.gain.linearRampToValueAtTime(1, t0 + Math.min(30, seconds));
-  master.connect(ac.destination);
-  const s = SOUNDS[sound] || SOUNDS.chime;
-  for (let t = 0; t < seconds; t += s.period) s.play(t0 + t);
-}
-export function stopSound() { if (master) { try { master.disconnect(); } catch (e) { /* gone */ } master = null; } stopBuzz(); }
-
-// ---------- vibration: buzzes in pulses for as long as the alarm rings ----------
-const BUZZ = [700, 300, 700, 300, 700];
-let buzzTimer = null;
-const canBuzz = () => 'vibrate' in navigator && navigator.userActivation?.hasBeenActive !== false;   // browsers refuse before a first tap
-function startBuzz(seconds) {
-  stopBuzz();
-  if (!canBuzz()) return;
-  const end = Date.now() + seconds * 1000;
-  const pulse = () => { if (Date.now() > end) return stopBuzz(); if (!document.hidden) navigator.vibrate(BUZZ); };
-  pulse(); buzzTimer = setInterval(pulse, 4000);
-}
-function stopBuzz() { if (buzzTimer) { clearInterval(buzzTimer); buzzTimer = null; if (canBuzz()) navigator.vibrate(0); } }
-
-// ---------- ringing ----------
-let ringStart = 0, ringSeconds = 120, blink = null;
-const baseTitle = document.title;
-const ringHooks = { show: () => {}, hide: () => {}, soft: () => {} };
-export const setRingHooks = h => Object.assign(ringHooks, h);
-
-function ring(keys, { test = false } = {}) {
-  const items = keys.map(info).filter(Boolean);
-  const loud = items.filter(d => (d.med.remind || 'alarm') === 'alarm');
-  const quiet = items.filter(d => d.med.remind !== 'alarm');
-  for (const k of keys) { if (k !== 'test') S.rung[k] = 1; delete S.snooze[k]; }
-  save();
-  if (quiet.length) {
-    notify(quiet.map(d => d.key), { silent: quiet.every(d => d.med.remind === 'silent') });
-    ringHooks.soft(quiet);
-  }
-  if (!loud.length) return;
-  ringing = [...new Set([...ringing, ...loud.map(d => d.key)])];
-  ringStart = Date.now();
-  ringSeconds = test ? 8 : loud.some(d => d.med.ringUntil !== false) ? 300 : 60;
-  startSound(ringSeconds);
-  startBuzz(ringSeconds);
-  notify(loud.map(d => d.key), { silent: false });
-  clearInterval(blink);
-  blink = setInterval(() => { document.title = document.title === baseTitle ? "It's pill o'clock" : baseTitle; }, 1000);
-  ringHooks.show(ringing.map(info).filter(Boolean));
-  save();
-}
-export function stopRing() {
-  stopSound();
-  clearInterval(blink); document.title = baseTitle;
-  stopBuzz();
-  ringHooks.hide();
-}
-export function testAlarm() { unlock(); ring(['test'], { test: true }); }
-
-// ---------- notifications ----------
-export const notifSupported = () => 'Notification' in window;
-export const notifPermission = () => notifSupported() ? Notification.permission : 'unsupported';
-export async function askNotify() {
-  if (!notifSupported()) return 'unsupported';
-  const p = await Notification.requestPermission();
-  save();
-  return p;
-}
-async function notify(keys, { silent }) {
-  if (notifPermission() !== 'granted') return;
-  const reg = await navigator.serviceWorker?.getRegistration();
-  for (const k of keys) {
-    const d = info(k); if (!d) continue;
-    const title = d.test ? 'Test ding' : `Pill o'clock: ${d.med.name}`;
-    const opts = {
-      body: [d.med.dose, d.time].filter(Boolean).join(' · '), tag: k, renotify: true, requireInteraction: !silent,
-      silent, icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', data: { key: k },
-      ...(silent ? {} : { vibrate: [700, 300, 700, 300, 700, 300, 700, 300, 700] }),
-      actions: [{ action: 'taken', title: 'Gulped it' }, { action: 'snooze', title: `${S.settings.snooze} more min` }]
-    };
-    try { if (reg) await reg.showNotification(title, opts); else new Notification(title, opts); } catch (e) { /* ignore */ }
-  }
-}
-async function closeNotif(key) {
-  try {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    (await reg?.getNotifications({ tag: key }) || []).forEach(n => n.close());
-  } catch (e) { /* ignore */ }
-}
-// Where the browser supports scheduled notifications (Notification Triggers), queue the next 24 h
-// so reminders arrive even when the app is closed. Elsewhere this does nothing.
-export async function scheduleAhead() {
-  if (notifPermission() !== 'granted' || !('TimestampTrigger' in window)) return;
-  const reg = await navigator.serviceWorker?.getRegistration(); if (!reg) return;
-  const now = new Date();
-  for (const d of [...dosesFor(now), ...dosesFor(addDays(now, 1))]) {
-    if (d.due <= now || d.due - now > 864e5 || S.log[d.key]) continue;
-    try {
-      await reg.showNotification(`Pill o'clock: ${d.med.name}`, {
-        tag: d.key, body: [d.med.dose, d.time].filter(Boolean).join(' · '), data: { key: d.key },
-        showTrigger: new window.TimestampTrigger(+d.due), silent: d.med.remind === 'silent',
-        icon: 'icons/icon-192.png', badge: 'icons/badge-96.png',
-        actions: [{ action: 'taken', title: 'Gulped it' }, { action: 'snooze', title: `${S.settings.snooze} more min` }]
-      });
-    } catch (e) { return; }
-  }
-}
-
-// ---------- clock ----------
-export function tick() {
-  const now = new Date(), fire = [];
-  for (const d of dosesFor(now)) {
-    if (S.log[d.key] || ringing.includes(d.key)) continue;
-    const sn = S.snooze[d.key];
-    if (sn) { if (now >= sn) fire.push(d.key); }
-    else if (!S.rung[d.key] && now >= d.due && now - d.due < WINDOW) fire.push(d.key);
-  }
-  if (fire.length) { ring(fire); return true; }
-  if (ringing.length && Date.now() - ringStart > ringSeconds * 1000) {
-    const test = ringing.length === 1 && ringing[0] === 'test';
-    if (test) { ringing = []; stopRing(); }
-    else snooze([...ringing]);
-    return true;
-  }
-  return false;
+export const hasScheduled = () => S.meds.some(m => isActive(m) && timesOf(m).length);
+// 'empty' nothing to put in a calendar · 'none' never added · 'stale' meds changed since · 'ok'
+export function calendarState() {
+  if (!hasScheduled()) return 'empty';
+  if (!S.settings.cal) return 'none';
+  return S.settings.cal === calSig() ? 'ok' : 'stale';
 }
 
 // ---------- files ----------
@@ -569,7 +403,7 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 export function exportIcs() {
-  const meds = S.meds.filter(isActive);
+  const meds = S.meds.filter(m => isActive(m) && timesOf(m).length);
   if (!meds.length) return false;
   const BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'], d0 = ymd(new Date()).replace(/-/g, '');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
@@ -587,6 +421,7 @@ export function exportIcs() {
   }
   L.push('END:VCALENDAR');
   download('pillbell-schedule.ics', L.join('\r\n'), 'text/calendar');
+  S.settings.cal = calSig(); save();
   return true;
 }
 export function exportBackup() {
@@ -599,30 +434,6 @@ export async function importBackup(file) {
   if (s.log && typeof s.log === 'object') {
     for (const [k, v] of Object.entries(s.log)) if (/^\d{4}-\d\d-\d\d\|[\w-]+\|\d\d:\d\d$/.test(k) && v && ['taken', 'skipped'].includes(v.s)) log[k] = { s: v.s, t: Number(v.t) || 0 };
   }
-  S = { ...fresh(), meds: s.meds.map(normalizeMed), log, extra: cleanExtra(s.extra), settings: { ...fresh().settings, ...(s.settings && typeof s.settings === 'object' ? { theme: String(s.settings.theme || 'gumball'), sound: SOUNDS[s.settings.sound] ? s.settings.sound : 'chime', snooze: [5, 10, 15, 30].includes(+s.settings.snooze) ? +s.settings.snooze : 10 } : {}) } };
+  S = { ...fresh(), meds: s.meds.map(normalizeMed), log, extra: cleanExtra(s.extra), settings: { ...fresh().settings, theme: String(s.settings?.theme || S.settings.theme || 'gumball'), onboarded: true } };
   save();
-}
-
-// ---------- service worker messages / URL actions ----------
-const validKey = k => /^\d{4}-\d\d-\d\d\|[\w-]+\|\d\d:\d\d$/.test(k || '') && info(k);
-// "Gulped it" from a notification: log it, unless it breaks the dose limits; then show the alarm
-// screen (which explains the limit) so the person decides with the facts in front of them.
-function takeFromOutside(key) {
-  const i = info(key);
-  if (i && hasLimits(i.med) && !checkTake(i.med.id).ok) { if (!ringing.includes(key)) ring([key]); return; }
-  answer(key, 'taken');
-}
-export function handleIncoming() {
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('message', e => {
-      const { type, key } = e.data || {};
-      if (!validKey(key)) return;
-      if (type === 'taken') takeFromOutside(key);
-      else if (type === 'snooze') snooze([key]);
-    });
-  }
-  const q = new URLSearchParams(location.search);
-  if (validKey(q.get('taken'))) takeFromOutside(q.get('taken'));
-  if (validKey(q.get('snooze'))) { S.snooze[q.get('snooze')] = Date.now() + S.settings.snooze * 60e3; save(); }
-  if ([...q.keys()].length) history.replaceState(null, '', location.pathname + location.hash);
 }
