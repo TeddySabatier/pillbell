@@ -58,11 +58,18 @@ function clockAt(t, now = Date.now()) {
 const isToday = t => core.ymd(new Date(t)) === core.ymd(new Date());
 const hasMax = c => c.problems.some(p => p.type === 'max');
 const nothingText = c => `Nothing logged. ${hasMax(c) ? 'Room again at' : 'Next one OK from'} ${clockAt(c.nextOk)}.`;
+// Max per day, min gap, or a keep-apart rule with another medication (either side): checkTake has something to say.
+const limited = m => core.hasLimits(m) || core.apartRules(m.id).length > 0;
+const atText = t => `${isToday(t) ? 'at' : 'yesterday at'} <b>${core.hm(new Date(t))}</b>`;
 
 function whoaFacts(c) {
   return c.problems.map(p => p.type === 'max'
     ? `<li><span class="whoa__k">MAX</span><span>That would make <b>${E(amt(p.after, c.unit))}</b> in 24 h. Your max is <b>${E(amt(p.max, c.unit))}</b>.</span></li>`
-    : `<li><span class="whoa__k">GAP</span><span>Last one was ${isToday(p.last) ? 'at' : 'yesterday at'} <b>${core.hm(new Date(p.last))}</b>. Your gap is <b>${core.gapText(p.gap)}</b>, so next from <b>${clockAt(p.next)}</b>.</span></li>`).join('');
+    : p.type === 'gap'
+    ? `<li><span class="whoa__k">GAP</span><span>Last one was ${atText(p.last)}. Your gap is <b>${core.gapText(p.gap)}</b>, so next from <b>${clockAt(p.next)}</b>.</span></li>`
+    : p.type === 'apart'
+    ? `<li><span class="whoa__k">APART</span><span>You logged <b>${E(p.other)}</b> ${atText(p.last)}. Keep them <b>${core.gapText(p.gap)}</b> apart, so next from <b>${clockAt(p.next)}</b>.</span></li>`
+    : '').join('');
 }
 const WHOA = { open: null };
 // items: [{med, c}] (c = core.checkTake result). Resolves 'primary' | 'secondary' | 'dismiss'.
@@ -250,7 +257,7 @@ function todayModel(now = new Date()) {
     let st = core.stateOf(d, now);
     if (st === 'missed' && d.due < d.med.created) st = 'before';
     // tapping it now would break a limit: HOLD UP
-    const c = (OPEN.has(st) || st === 'before') && core.hasLimits(d.med) ? core.checkTake(d.med.id, { now: +now, skipKey: d.key }) : null;
+    const c = (OPEN.has(st) || st === 'before') && limited(d.med) ? core.checkTake(d.med.id, { now: +now, skipKey: d.key }) : null;
     return { ...d, st, hold: c && !c.ok ? c : null };
   });
   const globe = globeOrder(doses.filter(d => OPEN.has(d.st)));
@@ -263,10 +270,13 @@ function prnModel(m, now) {
   const list = core.intakes(m.id).filter(x => x.t <= now && now - x.t < 864e5).reverse();   // newest first, rolling 24 h
   const max = m.amount && m.maxDay ? m.maxDay : 0;
   let st = null;
-  if (core.hasLimits(m)) {
+  if (limited(m)) {
     if (c.ok) st = { k: 'go', text: 'Good to go' };
     else if (hasMax(c)) st = { k: 'max', text: `${c.used > max + 1e-9 ? 'Over your max' : 'Max reached'}. Room again at ${clockAt(c.nextOk, +now)}` };
-    else st = { k: 'wait', text: `Next one OK from ${clockAt(c.nextOk, +now)}` };
+    else {
+      const ap = c.problems.find(p => p.type === 'apart' && p.next >= c.nextOk);   // the rule that sets the wait
+      st = { k: 'wait', text: `Next one OK from ${clockAt(c.nextOk, +now)}${ap ? `, ${core.gapText(ap.gap)} after ${ap.other}` : ''}` };
+    }
   }
   return { m, c, list, max, used: c.used, st, sig: [m.id, m.amount, m.unit, m.maxDay, m.minGap, list.map(x => x.t).join(','), st?.text].join('|') };
 }
@@ -356,7 +366,7 @@ function prnHtml(p, i, intro) {
     <div class="pn__top"><span class="gumball gumball--dot pn__ball" style="--c:${E(m.color)}" aria-hidden="true"></span>
       <h3 class="pn__name" id="${hid}">${E(m.name)}</h3>${core.doseText(m) ? `<span class="pn__amt">${E(core.doseText(m))}</span>` : ''}</div>
     <p class="pn__lbl" id="${mid}">${lbl}</p>${meter}
-    ${!core.hasLimits(m) ? `<a class="pn__add" href="#/edit/${encodeURIComponent(m.id)}" data-fid="pnadd-${id}">No limits set. Add them from the leaflet.</a>` : ''}
+    ${!limited(m) ? `<a class="pn__add" href="#/edit/${encodeURIComponent(m.id)}" data-fid="pnadd-${id}">No limits set. Add them from the leaflet.</a>` : ''}
     ${st ? `<p class="pn__st pn__st--${st.k}${fr ? ' stamp' : ''}" id="${sid}">${E(st.text)}</p>` : ''}
     <button type="button" class="btn ${go ? 'btn--yellow' : 'btn--ghost'} btn--block sq pn__take" data-act="prn" data-id="${id}" data-fid="prn-${id}"${st ? ` aria-describedby="${sid}"` : ''}>I took one</button>
     ${p.list.length ? `<button type="button" class="pn__more" aria-expanded="${open}" aria-controls="${lid}" data-act="prnlog" data-id="${id}" data-fid="prnlog-${id}">${p.list.length} in the last 24 h<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -558,7 +568,7 @@ const pageToday = page('today', (el, arg, re) => {
 
   // Before logging any dose of a med with limits: 'go', 'anyway' (Whoa sheet, Log it anyway) or false (Not now).
   async function gate(med, opener, skipKey) {
-    if (!core.hasLimits(med)) return 'go';
+    if (!limited(med)) return 'go';
     const c = core.checkTake(med.id, { skipKey });
     if (c.ok) return 'go';
     const v = await whoa({ items: [{ med, c }], inertEl: root(), opener });
@@ -723,11 +733,14 @@ function newForm(med) {
     // an old free-text dose core could not read: offer it once, pre-filled into Note
     F.legacy = !med.amount && med.dose ? med.dose : '';
     if (F.legacy && !F.note) F.note = F.legacy;
-    F.limsOpen = core.hasLimits(med);
+    // keep-apart rules from both sides; saving stores the full list on this med
+    F.apart = core.apartRules(med.id).map(r => ({ id: r.id, gap: r.gap }));
+    F.apPick = { id: '', gap: 0 };
+    F.limsOpen = core.hasLimits(med) || F.apart.length > 0;
     return F;
   }
   const used = new Set(core.S.meds.map(m => m.color));
-  return { name: '', amt: '', unit: '', max: '', minGap: 0, legacy: '', limsOpen: false, note: '', form: 'Tablet', color: core.COLORS.find(c => !used.has(c)) || core.COLORS[0], mode: 'times', times: ['08:00'],
+  return { name: '', amt: '', unit: '', max: '', minGap: 0, apart: [], apPick: { id: '', gap: 0 }, legacy: '', limsOpen: false, note: '', form: 'Tablet', color: core.COLORS.find(c => !used.has(c)) || core.COLORS[0], mode: 'times', times: ['08:00'],
     every: { n: 8, unit: 'h' }, from: '08:00', until: '22:00', days: [0, 1, 2, 3, 4, 5, 6], end: '', endOn: false, remind: 'alarm', ringUntil: true, sound: core.S.settings.sound };
 }
 // Amount / max fields: '' is "not set" (0); a positive number with at most 2 decimals; a comma reads as a point. NaN = bad.
@@ -745,13 +758,15 @@ function formData(F) {
     name: F.name.trim(), note: F.note.trim(), form: F.form, color: F.color, mode: F.mode,
     amount: ok ? a : 0, unit: ok ? F.unit : '', dose: ok ? '' : keepLegacy,
     maxDay: ok && mx > 0 ? mx : 0, minGap: F.minGap,
+    apart: F.apart.filter(r => core.medById(r.id)).map(r => ({ ...r })),
     times: [...F.times], every: { n: F.every.n, unit: F.every.unit }, from: F.from, until: F.until, days: [...F.days],
     end: F.endOn ? F.end : '', remind: F.remind, ringUntil: F.ringUntil
   };
 }
 function limSum(F) {
   const d = formData(F);
-  return limText({ maxDay: d.maxDay, unit: d.unit, minGap: d.minGap }) || 'None set';
+  const rules = d.apart.map(r => `${core.gapText(r.gap)} from ${core.medById(r.id).name}`);
+  return [limText({ maxDay: d.maxDay, unit: d.unit, minGap: d.minGap }), ...rules].filter(Boolean).join(', ') || 'None set';
 }
 const intervalTimes = F => toMin(F.until) > toMin(F.from) ? core.timesOf({ mode: 'every', every: F.every, from: F.from, until: F.until }) : [];
 const planTimes = F => F.mode === 'times' ? [...F.times].sort() : F.mode === 'every' ? intervalTimes(F) : [];
@@ -775,7 +790,7 @@ function asEvery(sug) {
   if (sug.length < 2) return null;
   const m = sug.map(toMin), d = m[1] - m[0];
   if (!m.every((x, i) => !i || x - m[i - 1] === d)) return null;
-  const every = d % 60 === 0 && d / 60 >= 1 && d / 60 <= 12 ? { n: d / 60, unit: 'h' } : d % 15 === 0 && d >= 15 && d <= 120 ? { n: d, unit: 'm' } : null;
+  const every = d % 60 === 0 && d / 60 >= 1 && d / 60 <= 12 ? { n: d / 60, unit: 'h' } : d % 5 === 0 && d >= 5 && d <= 240 ? { n: d, unit: 'm' } : null;
   if (!every) return null;
   const G = { every, from: sug[0], until: sug[sug.length - 1] };
   return intervalTimes(G).join() === sug.join() ? G : null;
@@ -784,7 +799,7 @@ function asEvery(sug) {
 function chkModel(F) {
   if (F.mode === 'asneeded') return null;
   const data = formData(F);
-  if (!data.maxDay && !data.minGap) return null;
+  if (!data.maxDay && !data.minGap && !data.apart.length) return null;
   const probs = core.planCheck(data);
   if (!probs.length) return null;
   const u = data.unit, lines = [];
@@ -793,12 +808,18 @@ function chkModel(F) {
   if (oneOver) lines.push(`One dose is <b>${E(amt(mx.amount, u))}</b>, more than your <b>${E(amt(mx.max, u))}</b> max. Check the amount or the max.`);
   else if (mx) lines.push(`${mx.count} doses &times; ${E(amt(mx.amount, u))} = <b>${E(amt(mx.total, u))}</b>, over your <b>${E(amt(mx.max, u))}</b> max.`);
   const gaps = probs.some(p => p.type === 'gap') ? shortGaps(planTimes(F), data.minGap) : [];
-  const shownGaps = gaps.slice(0, 3 - lines.length);   // at most 3 fact lines, then the "+N more" line
-  shownGaps.forEach(g => lines.push(g.wrap
+  const facts = gaps.map(g => g.wrap
     ? `<b>${g.a}</b> tonight and <b>${g.b}</b> tomorrow are only <b>${durText(g.apart)}</b> apart. Your gap is <b>${core.gapText(data.minGap)}</b>.`
-    : `<b>${g.a}</b> and <b>${g.b}</b> are only <b>${durText(g.apart)}</b> apart. Your gap is <b>${core.gapText(data.minGap)}</b>.`));
-  const rest = gaps.length - shownGaps.length;
-  if (rest) lines.push(`+${rest} more ${rest === 1 ? 'gap' : 'gaps'} too short`);
+    : `<b>${g.a}</b> and <b>${g.b}</b> are only <b>${durText(g.apart)}</b> apart. Your gap is <b>${core.gapText(data.minGap)}</b>.`);
+  // keep-apart clashes: one per other medication, the worst one
+  const aps = probs.filter(p => p.type === 'apart');
+  aps.forEach(p => facts.push(p.apart
+    ? `<b>${p.a}</b> is only <b>${durText(p.apart)}</b> from ${E(p.other)} at <b>${p.b}</b>. Keep them <b>${core.gapText(p.gap)}</b> apart.`
+    : `<b>${p.a}</b> is at the same time as ${E(p.other)}. Keep them <b>${core.gapText(p.gap)}</b> apart.`));
+  const shown = facts.slice(0, 3 - lines.length);   // at most 3 fact lines, then the "+N more" line
+  lines.push(...shown);
+  const rest = facts.length - shown.length;
+  if (rest) lines.push(!aps.length ? `+${rest} more ${rest === 1 ? 'gap' : 'gaps'} too short` : `+${rest} more too close`);
   let sug = null;
   if (!oneOver) {
     const s = F.mode === 'every' && toMin(F.until) > toMin(F.from) ? core.suggestTimes(data, F.from, F.until) : core.suggestTimes(data);
@@ -808,7 +829,34 @@ function chkModel(F) {
 }
 const chipsHtml = (times, fresh, stagger) => times.map((t, i) => `<button type="button" class="chip sq${t === fresh || stagger ? ' is-new' : ''}" data-act="rmtime" data-t="${t}" data-fid="time-${t}" aria-label="Remove ${t}"${stagger ? ` style="animation-delay:${i * 60}ms"` : ''}>${t}${I.xRed}</button>`).join('');
 
-function limsHtml(F) {
+// "Keep apart from": rules as removable chips, then pick another medication + a gap. Works in every mode.
+function apartHtml(F, selfId, fresh) {
+  const rules = F.apart.filter(r => core.medById(r.id));
+  const others = core.S.meds.filter(m => m.id !== selfId && !rules.some(r => r.id === m.id));
+  const chips = rules.length ? `<div class="chips aprules">${rules.map(r => {
+    const name = core.medById(r.id).name, g = core.gapText(r.gap);
+    return `<button type="button" class="chip aprule sq${r.id === fresh ? ' is-new' : ''}" data-act="aprm" data-id="${E(r.id)}" data-fid="aprm-${E(r.id)}" aria-label="${E(`Remove rule: ${g} from ${name}`)}"><span class="aprule__n">${E(name)}</span><span class="aprule__g">&middot; ${g}</span>${I.xRed}</button>`;
+  }).join('')}</div>` : '';
+  let add;
+  if (!core.S.meds.some(m => m.id !== selfId)) add = '<p class="slip">Add the other medication first, then come back.</p>';
+  else if (!others.length) add = '<p class="help">Every other medication already has a rule here.</p>';
+  else {
+    const pick = F.apPick;
+    if (pick.id && !others.some(m => m.id === pick.id)) pick.id = '';
+    add = `<div class="apadd">
+      <label class="sr-only" for="f-apmed">Medication to keep apart from</label>
+      <span class="select"><select id="f-apmed" class="input" data-fid="f-apmed" aria-describedby="e-apart"><option value="">Pick a medication</option>${others.map(m => `<option value="${E(m.id)}"${m.id === pick.id ? ' selected' : ''}>${E(m.name)}${m.paused ? ' (napping)' : ''}</option>`).join('')}</select></span>
+      <div class="apadd__row"><label class="sr-only" for="f-apgap">Gap between them</label>
+        <span class="select"><select id="f-apgap" class="input" data-fid="f-apgap" aria-describedby="e-apart"><option value="0">Gap</option>${core.APART_GAPS.map(g => `<option value="${g}"${g === pick.gap ? ' selected' : ''}>${core.gapText(g)} apart</option>`).join('')}</select></span>
+        <button type="button" class="btn btn--sm btn--yellow sq" data-act="apadd" data-fid="apadd">Add rule</button></div>
+      <p class="err" id="e-apart" hidden>Pick a medication and a gap.</p></div>`;
+  }
+  return `<fieldset class="lims__gap apart" aria-describedby="h-apart"><legend class="label">Keep apart from</legend>
+    <p class="help" id="h-apart" style="margin-top:0">Some pairs need space, like a probiotic and an antibiotic. Copy the gap from the leaflet or your doctor. It works both ways.</p>
+    ${chips}${add}</fieldset>`;
+}
+
+function limsHtml(F, selfId) {
   return `<section class="lims" data-lims>
     <button type="button" class="lims__hd" aria-expanded="${F.limsOpen}" aria-controls="lims-body" data-act="lims" data-fid="lims">
       <span class="ic" aria-hidden="true">${SHIELD}</span>
@@ -829,6 +877,7 @@ function limsHtml(F) {
         <legend class="label">Min time between doses</legend>
         <div class="chips gapchips">${core.GAPS.map(g => `<label class="chip"><input class="sr-only" type="radio" name="gap" value="${g}" data-fid="gap-${g}"${F.minGap === g ? ' checked' : ''}>${g ? core.gapText(g) : 'None'}</label>`).join('')}</div>
       </fieldset>
+      <div data-apart>${apartHtml(F, selfId)}</div>
     </div>
   </section>`;
 }
@@ -897,7 +946,7 @@ function formPage(el, id, re) {
       <p class="slip">No alarms, no schedule. It waits On the side on Today, next to an "I took one" button.</p>
     </div>
     <div data-chkbox role="status" aria-live="polite"></div>
-    ${limsHtml(F)}
+    ${limsHtml(F, id)}
     <div data-wrap="days"${prn ? ' hidden' : ''}>
       <span class="label">Repeat on</span>
       <div class="days" role="group" aria-label="Repeat days" data-days>${DAY_ORDER.map(d => `<button type="button" class="day sq" data-act="day" data-d="${d}" data-fid="day-${d}" aria-label="${DAY_FULL[d]}" aria-pressed="${F.days.includes(d)}">${DAY_FULL[d][0]}</button>`).join('')}</div>
@@ -996,6 +1045,7 @@ function formPage(el, id, re) {
     refreshFoot();
   };
   const refresh = () => { refreshEvery(); refreshLims(); refreshChk(); };
+  const renderApart = fresh => { $('[data-apart]').innerHTML = apartHtml(F, id, fresh); };
   // any edit of times or limits: the "SORTED" card has done its job
   const edited = () => { FORM.chkOk = null; FORM.undo = null; refresh(); };
   const addTime = t => {
@@ -1031,6 +1081,10 @@ function formPage(el, id, re) {
     FORM.chkOk = null; FORM.undo = null;
     renderChips(); showMode(); refresh();
     ($('[data-act="fixit"]') || $('[data-act="lims"]'))?.focus({ preventScroll: true });
+  };
+  const apPicked = t => {
+    if (t.id === 'f-apmed') F.apPick.id = t.value; else F.apPick.gap = Number(t.value);
+    if (core.medById(F.apPick.id) && F.apPick.gap) show('#e-apart', false);
   };
   const checkNum = (inp, errSel) => {
     const bad = !inp.disabled && Number.isNaN(parseAmt(inp.value));
@@ -1089,6 +1143,28 @@ function formPage(el, id, re) {
       t.setAttribute('aria-pressed', String(F.days.includes(d)));
       if (F.days.length) show('#e-days', false);
     } else if (act === 'lims') setLimsOpen(!F.limsOpen);
+    else if (act === 'aprm') {
+      const rid = t.dataset.id, name = core.medById(rid)?.name || '';
+      const i = F.apart.findIndex(x => x.id === rid);
+      const done = () => {
+        F.apart = F.apart.filter(x => x.id !== rid); renderApart(); edited();
+        const chipsLeft = r.querySelectorAll('[data-act="aprm"]');
+        (chipsLeft[Math.min(i, chipsLeft.length - 1)] || $('#f-apmed') || $('[data-act="lims"]'))?.focus({ preventScroll: true });
+        say(`Rule removed: ${name}.`);
+      };
+      if (rm()) done(); else { t.classList.add('leaving'); setTimeout(done, 220); }
+    } else if (act === 'apadd') {
+      const pick = F.apPick, other = core.medById(pick.id);
+      if (!other || !core.APART_GAPS.includes(pick.gap)) {
+        show('#e-apart', true); replay(t, 'nope');
+        $(other ? '#f-apgap' : '#f-apmed')?.focus({ preventScroll: true });
+        return;
+      }
+      F.apart = [...F.apart, { id: other.id, gap: pick.gap }]; F.apPick = { id: '', gap: 0 };
+      renderApart(other.id); edited();
+      ($('#f-apmed') || $(`[data-fid="aprm-${CSS.escape(other.id)}"]`))?.focus({ preventScroll: true });
+      say(`Added: keep ${core.gapText(pick.gap)} from ${other.name}.`);
+    }
     else if (act === 'fixit') fixIt();
     else if (act === 'unfix') unfix();
     else if (act === 'sound') {
@@ -1128,12 +1204,14 @@ function formPage(el, id, re) {
     else if (t.id === 'f-from') { F.from = t.value; edited(); }
     else if (t.id === 'f-until') { F.until = t.value; edited(); }
     else if (t.id === 'f-end') { F.end = t.value; t.classList.remove('is-bad'); show('#e-end', false); }
+    else if (t.id === 'f-apmed' || t.id === 'f-apgap') apPicked(t);
   });
   // Some browsers only fire change for select and radios
   r.addEventListener('change', e => {
     const t = e.target;
     if (t.id === 'f-unit' && F.unit !== t.value) { F.unit = t.value; edited(); }
     else if (t.name === 'gap' && F.minGap !== Number(t.value)) { F.minGap = Number(t.value); edited(); }
+    else if (t.id === 'f-apmed' || t.id === 'f-apgap') apPicked(t);
   });
   r.addEventListener('focusout', e => {
     if (e.target.id === 'f-amt') checkNum(e.target, '#e-amt');
@@ -1192,7 +1270,7 @@ const pageMeds = page('meds', (el, arg, re) => {
     const lines = [
       [core.doseText(m), m.form].filter(Boolean).join(' - '),
       m.mode === 'asneeded' ? 'As needed' : core.scheduleText(m) + (m.days.length === 7 ? '' : ` - ${core.daysText(m.days)}`),
-      core.hasLimits(m) ? { lim: limText(m) } : '',
+      limText(m) ? { lim: limText(m) } : '',
       m.note,
       m.end ? `Last day ${fmtDate(m.end)}` : 'Ongoing'
     ].filter(Boolean);
@@ -1335,7 +1413,7 @@ const pageStats = page('stats', (el, arg, re) => {
 // =====================================================================
 // G06 SETTINGS + first-run WELCOME
 // =====================================================================
-const SET = { howOpen: false, confirm: null, file: null, snoozeFrom: null };
+const SET = { howOpen: false, calOpen: false, confirm: null, file: null, snoozeFrom: null };
 function setupState() {
   const perm = core.notifPermission();
   return { perm, notif: perm === 'granted', installed: ctx.standalone() || !!ui.installed, tested: !!ui.tested };
@@ -1407,8 +1485,15 @@ const pageSettings = page('settings', (el, arg, re) => {
       </div>
       <h2 class="eyebrow sec">BACKUP ALARM</h2>
       <div class="card scard"><div class="srow"><span class="ic">${I.cal}</span><div class="srow__body"><h3>Add all doses to your calendar</h3>
-        <p>Downloads a .ics file for your calendar app. If the phone ever silences Pillbell, your calendar still rings.</p>
-        <button class="btn btn--sm btn--yellow sq" style="margin-top:8px" data-act="ics" data-fid="ics">Get the calendar file</button></div></div></div>
+        <p>Downloads a .ics file with every dose for your calendar app. Calendar alerts still ring when the phone is locked, even when Pillbell's own alarm can't.</p>
+        <button class="btn btn--sm btn--yellow sq" style="margin-top:8px" data-act="ics" data-fid="ics">Get the calendar file</button>
+        <details class="caldet" data-caldet${SET.calOpen ? ' open' : ''}><summary data-fid="caldet">Keep it in its own calendar<svg class="lims__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="caldet__body">
+            <p>Every event is labelled Pillbell, so one search finds them all.</p>
+            <h4>iPhone</h4><p>In Calendar, tap Calendars, Add Calendar, name it Pillbell. Open the file, tap Add All and choose Pillbell. To remove everything, delete that calendar.</p>
+            <h4>Android</h4><p>On calendar.google.com: Settings, Add calendar, Create new calendar named Pillbell. Then Import &amp; export, pick the file and choose Pillbell. Set that calendar's default notification to 0 minutes so each dose alerts you. To remove everything, delete that calendar.</p>
+            <p class="caldet__tip">Changed your meds? Delete the Pillbell calendar and import the new file.</p>
+          </div></details></div></div></div>
       <h2 class="eyebrow sec">YOUR DATA</h2>
       <div class="card scard">
         <div class="srow"><span class="ic">${I.down}</span><div class="srow__body"><h3>Save a backup file</h3><p>Keep it somewhere safe, or move it to a new phone.</p>
@@ -1432,6 +1517,8 @@ const pageSettings = page('settings', (el, arg, re) => {
     placePill(r, 'settings', intro);
     if (SET.snoozeFrom !== null) { SET.snoozeFrom = null; const sg = r.querySelector('[data-seg="snooze"]'); nextFrame(() => setSeg(sg, String(core.S.settings.snooze))); }
     if (focusFid) r.querySelector(`[data-fid="${focusFid}"]`)?.focus({ preventScroll: true });
+    const cd = r.querySelector('[data-caldet]');
+    cd.addEventListener('toggle', () => { SET.calOpen = cd.open; });
     r.querySelector('[data-file]').addEventListener('change', e => {
       const f = e.target.files[0]; if (!f) return;
       SET.file = f; SET.confirm = 'import'; draw(false, 'keepmine');
@@ -1544,7 +1631,7 @@ function alarm(el, c, items) {
   WHOA.open?.cancel();
   const list = (items || []).filter(Boolean).map(it => {
     // would logging this dose now break a limit? (HOLD UP strip + the Whoa sheet on Gulped it)
-    const k = !it.test && core.hasLimits(it.med) ? core.checkTake(it.med.id, { skipKey: it.key }) : null;
+    const k = !it.test && limited(it.med) ? core.checkTake(it.med.id, { skipKey: it.key }) : null;
     return { ...it, hold: k && !k.ok ? k : null };
   });
   if (!list.length) return;
@@ -1576,9 +1663,12 @@ function alarm(el, c, items) {
       const H = i === 0 && n === 1 ? 'h1' : 'h2';
       let hold = '';
       if (it.hold) {
-        const k = it.hold, mx = k.problems.find(p => p.type === 'max'), gp = k.problems.find(p => p.type === 'gap');
+        const k = it.hold, mx = k.problems.find(p => p.type === 'max'), gp = k.problems.find(p => p.type === 'gap'), ap = k.problems.find(p => p.type === 'apart');
+        const since = p => durText(Math.max(1, (Date.now() - p.last) / 60e3));
         const txt = n > 1 ? 'Over your limit' : mx ? `That would make ${amt(mx.after, k.unit)} in 24 h, over your ${amt(mx.max, k.unit)} max.`
-          : `Only ${durText(Math.max(1, (Date.now() - gp.last) / 60e3))} since the last one. Your gap is ${core.gapText(gp.gap)}.`;
+          : gp ? `Only ${since(gp)} since the last one. Your gap is ${core.gapText(gp.gap)}.`
+          : ap ? `Only ${since(ap)} since ${ap.other}. Keep them ${core.gapText(ap.gap)} apart.`
+          : 'Over your limit';
         hold = `<p class="al__hold" id="al-hold-${i}"><span class="tag tag--navy">HOLD UP</span>${E(txt)}</p>`;
       }
       return `<div class="al__card${it.hold ? ' al__card--hold' : ''}"><span class="gumball" aria-hidden="true" style="--c:${E(it.med.color)}"></span><div style="min-width:0">

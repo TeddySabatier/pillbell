@@ -9,6 +9,7 @@ export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const FORMS = ['Tablet', 'Capsule', 'Liquid', 'Drops'];
 export const UNITS = ['mg', 'mcg', 'g', 'ml', 'IU', 'tablet', 'capsule', 'drop', 'puff'];
 export const GAPS = [0, 120, 180, 240, 360, 480, 720, 1440];   // minimum minutes between doses
+export const APART_GAPS = [30, 60, 90, 120, 180, 240, 360];   // minutes to keep two medications apart
 
 export const pad = n => String(n).padStart(2, '0');
 export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -52,6 +53,7 @@ export function normalizeMed(m) {
     remind: ['alarm', 'notify', 'silent'].includes(m.remind) ? m.remind : 'alarm',
     ringUntil: m.ringUntil !== false,
     paused: !!m.paused,
+    apart: cleanApart(m.apart, m.id),
     created: Number(m.created) || Date.now()
   };
 }
@@ -204,13 +206,74 @@ function num(n) { return String(Math.round(n * 1000) / 1000); }
 function plural(n, u) { return ['tablet', 'capsule', 'drop', 'puff'].includes(u) && n !== 1 ? u + 's' : u; }
 export function amountText(n, u) { return `${num(n)} ${plural(n, u)}`; }
 export const doseText = m => (m.amount ? amountText(m.amount, m.unit) : m.dose);
-export const hasLimits = m => !!(m.maxDay || m.minGap);
+export const hasLimits = m => !!(m.maxDay || m.minGap || (m.id && apartRules(m.id).length));
 export const gapText = min => (min % 60 ? `${min} min` : `${min / 60} h`);
 export function limitText(m) {
   const p = [];
   if (m.maxDay) p.push(`Max ${amountText(m.maxDay, m.unit)} a day`);
   if (m.minGap) p.push(`${gapText(m.minGap)} apart`);
+  if (m.id) for (const r of apartRules(m.id)) p.push(`${gapText(r.gap)} from ${r.name}`);
   return p.join(', ');
+}
+
+// ---------- keep apart: "take X at least 2 h away from Y" ----------
+// Stored on one side as med.apart = [{id, gap}]; it always works both ways.
+function cleanApart(list, self) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  return list.map(r => ({ id: String(r?.id || ''), gap: Number(r?.gap) }))
+    .filter(r => r.id && r.id !== String(self) && APART_GAPS.includes(r.gap) && !seen.has(r.id) && seen.add(r.id));
+}
+// Every rule that touches a medication, from either side: [{id, gap, name, med}]. A rule stored on
+// both sides keeps the longer gap.
+export function apartRules(id, own) {
+  const out = new Map(), add = (oid, gap) => {
+    const o = medById(oid); if (!o || oid === id) return;
+    const r = out.get(oid); if (!r || gap > r.gap) out.set(oid, { id: oid, gap, name: o.name, med: o });
+  };
+  for (const r of own ?? medById(id)?.apart ?? []) add(r.id, r.gap);
+  if (own === undefined) for (const m of S.meds) for (const r of m.apart || []) if (r.id === id) add(m.id, r.gap);
+  return [...out.values()];
+}
+const circ = (a, b) => { const d = Math.abs(a - b) % 1440; return Math.min(d, 1440 - d); };
+// Planned clashes for form data: [{type:'apart', otherId, other, a, b, apart, gap}], worst per other medication.
+function apartClashes(m, times) {
+  const out = [];
+  for (const r of m.apart || []) {
+    const o = medById(r.id);
+    if (!o || !isActive(o) || o.mode === 'asneeded' || !o.days.some(d => m.days.includes(d))) continue;
+    let worst = null;
+    for (const t of times) for (const u of timesOf(o).map(toMin)) {
+      const g = circ(t, u);
+      if (g < r.gap && (!worst || g < worst.apart)) worst = { type: 'apart', otherId: o.id, other: o.name, a: fromMin(t), b: fromMin(u), apart: g, gap: r.gap };
+    }
+    if (worst) out.push(worst);
+  }
+  return out;
+}
+// Moves times as little as possible so they keep clear of the other medications (whole schedule first,
+// so the spacing stays the same; one time at a time if that cannot work).
+function keepApart(m, times) {
+  if (!(m.apart || []).length || !times.length) return times;
+  const others = m.apart.map(r => ({ r, o: medById(r.id) })).filter(x => x.o && isActive(x.o) && x.o.mode !== 'asneeded' && x.o.days.some(d => m.days.includes(d)))
+    .map(x => ({ gap: x.r.gap, t: timesOf(x.o).map(toMin) }));
+  if (!others.length) return times;
+  const clear = t => others.every(x => x.t.every(u => circ(t, u) >= x.gap));
+  const mins = times.map(toMin);
+  for (let k = 0; k <= 720; k += 5) for (const sgn of k ? [1, -1] : [1]) {
+    const sh = mins.map(t => t + sgn * k);
+    if (sh.every(t => t >= 0 && t <= 1435) && sh.every(clear)) return sh.map(fromMin);
+  }
+  const done = [];
+  for (const t of mins) {
+    let pick = t;
+    for (let k = 0; k <= 720; k += 5) {
+      const c = [t + k, t - k].find(x => x >= 0 && x <= 1435 && clear(x) && done.every(d => !m.minGap || circ(d, x) >= Math.min(m.minGap, 720)));
+      if (c !== undefined) { pick = c; break; }
+    }
+    done.push(pick);
+  }
+  return [...new Set(done.sort((a, b) => a - b))].map(fromMin);
 }
 // Everything actually taken of a medication: scheduled doses marked taken (at the moment they were
 // marked) plus as-needed takes. Each entry is {t, a, key?, extra?}.
@@ -241,11 +304,18 @@ export function checkTake(id, { now = Date.now(), amt, skipKey } = {}) {
     problems.push({ type: 'gap', last: last.t, gap: m.minGap, next: last.t + m.minGap * 60e3 });
     nextOk = Math.max(nextOk, last.t + m.minGap * 60e3);
   }
+  for (const r of apartRules(id)) {
+    const near = intakes(r.id).filter(x => x.t <= now && now - x.t < r.gap * 60e3).pop();
+    if (near) {
+      problems.push({ type: 'apart', otherId: r.id, other: r.name, last: near.t, gap: r.gap, next: near.t + r.gap * 60e3 });
+      nextOk = Math.max(nextOk, near.t + r.gap * 60e3);
+    }
+  }
   return { ok: !problems.length, problems, used, max: m.maxDay, amount: amt, unit: m.unit, last: last?.t || null, nextOk: problems.length ? nextOk : now };
 }
 // Does a planned schedule fit the limits? Works on form data before saving.
 export function planCheck(data) {
-  const m = normalizeMed(data), times = timesOf(m).map(toMin).sort((a, b) => a - b), out = [];
+  const m = withApart(data), times = timesOf(m).map(toMin).sort((a, b) => a - b), out = [];
   if (!times.length) return out;
   if (m.maxDay && m.amount && times.length * m.amount > m.maxDay + 1e-9)
     out.push({ type: 'max', count: times.length, amount: m.amount, total: times.length * m.amount, max: m.maxDay, unit: m.unit });
@@ -259,11 +329,18 @@ export function planCheck(data) {
     });
     if (worst) out.push({ type: 'gap', from: worst.a, to: worst.b, apart: worst.g, gap: m.minGap });
   }
+  out.push(...apartClashes(m, times));
   return out;
+}
+// Form data as a medication, with its keep-apart rules from both sides when the form has none of its own.
+function withApart(data) {
+  const m = normalizeMed(data);
+  m.apart = Array.isArray(data.apart) ? cleanApart(data.apart, data.id) : data.id ? apartRules(data.id).map(r => ({ id: r.id, gap: r.gap })) : [];
+  return m;
 }
 // A schedule that respects the limits, spread across the day between from and until (waking hours).
 export function suggestTimes(data, from = '08:00', until = '22:00') {
-  const m = normalizeMed(data), a = toMin(from), b = Math.max(a, toMin(until)), span = b - a;
+  const m = withApart(data), a = toMin(from), b = Math.max(a, toMin(until)), span = b - a;
   let n = m.mode === 'times' ? m.times.length : timesOf(m).length;
   if (m.maxDay && m.amount) n = Math.min(n, Math.floor(m.maxDay / m.amount + 1e-9));
   if (m.minGap) {
@@ -271,9 +348,9 @@ export function suggestTimes(data, from = '08:00', until = '22:00') {
     if (n > 1 && 1440 - span < m.minGap) n = Math.min(n, Math.floor(1440 / m.minGap));   // overnight gap too
   }
   n = Math.max(1, n);
-  if (n === 1) return [fromMin(a)];
+  if (n === 1) return keepApart(m, [fromMin(a)]);
   const step = span / (n - 1);
-  return [...new Set(Array.from({ length: n }, (_, i) => fromMin(Math.round((a + i * step) / 5) * 5)))];
+  return keepApart(m, [...new Set(Array.from({ length: n }, (_, i) => fromMin(Math.round((a + i * step) / 5) * 5)))]);
 }
 export function takeExtra(id, amt) {
   const m = medById(id); if (!m) return;
@@ -304,6 +381,7 @@ export function skip(keys = ringing) { for (const k of [...keys]) answer(k, 'ski
 
 export function upsertMed(data, id) {
   const now = new Date();
+  if (Array.isArray(data.apart) && id) for (const o of S.meds) if (o.id !== id) o.apart = (o.apart || []).filter(r => r.id !== id);
   if (id && medById(id)) {
     Object.assign(medById(id), normalizeMed({ ...medById(id), ...data, id }));
   } else {
@@ -318,6 +396,7 @@ export function upsertMed(data, id) {
 }
 export function removeMed(id) {
   S.meds = S.meds.filter(m => m.id !== id);
+  for (const o of S.meds) o.apart = (o.apart || []).filter(r => r.id !== id);
   S.extra = S.extra.filter(e => e.id !== id);
   ringing = ringing.filter(k => !k.includes(`|${id}|`));
   if (!ringing.length) stopRing();
@@ -495,13 +574,14 @@ export function exportIcs() {
   const BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'], d0 = ymd(new Date()).replace(/-/g, '');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const clean = s => String(s).replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pillbell//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Pillbell'];
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pillbell//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'NAME:Pillbell', 'X-WR-CALNAME:Pillbell', 'X-WR-CALDESC:Medication reminders from Pillbell', 'COLOR:tomato', 'X-APPLE-CALENDAR-COLOR:#E63B2E'];
   for (const m of meds) for (const t of timesOf(m)) {
     let rule = m.days.length === 7 ? 'FREQ=DAILY' : `FREQ=WEEKLY;BYDAY=${m.days.map(d => BY[d]).join(',')}`;
     if (m.end) rule += `;UNTIL=${m.end.replace(/-/g, '')}T235959`;
     L.push('BEGIN:VEVENT', `UID:${m.id}-${t.replace(':', '')}@pillbell`, `DTSTAMP:${stamp}`,
       `DTSTART:${d0}T${t.replace(':', '')}00`, 'DURATION:PT10M', `RRULE:${rule}`,
-      `SUMMARY:${clean(`Take ${m.name}${m.dose ? ` (${m.dose})` : ''}`)}`,
+      `SUMMARY:${clean(`Pillbell · ${m.name}${m.dose ? ` (${m.dose})` : ''}`)}`, 'CATEGORIES:Pillbell', 'TRANSP:TRANSPARENT',
       ...(m.note ? [`DESCRIPTION:${clean(m.note)}`] : []),
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${clean(`Take ${m.name}`)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
   }

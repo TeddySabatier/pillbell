@@ -561,6 +561,32 @@ html[data-theme="popsheet"] #ring{background:radial-gradient(circle at 50% 30%,#
 .al-result__x{margin:0;font-size:18px;font-weight:600;max-width:320px;line-height:1.35;overflow-wrap:anywhere}
 .al-result .btn{margin-top:18px;min-height:58px;padding:0 30px;background:var(--navy);color:var(--cream)}
 
+/* ---------- keep apart from (form) + calendar help (settings) ---------- */
+.ap{margin-top:12px}
+.ap .lims__hd > svg{stroke-width:2}
+.ap__rules{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ap__rule{display:flex;align-items:center;gap:10px;min-height:48px;padding:2px 2px 2px 12px;border:1.5px solid var(--cream);border-radius:24px;min-width:0}
+.ap__rule.is-new{animation:popIn .4s var(--ease-spring) both}
+.ap__rule.leaving{animation:popOut .22s ease-in both;pointer-events:none}
+.ap__dot{flex:none;width:14px;height:14px;border-radius:50%;border:1.5px solid var(--navy);box-shadow:0 0 0 1.5px var(--cream)}
+.ap__txt{flex:1;min-width:0;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.ap__txt b{font-weight:700}
+.ap__rm{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:var(--cream);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.ap__rm svg{width:14px;height:14px;stroke:var(--alert)}
+.ap__add{min-width:0}
+.ap__add .lims__gap{margin-top:12px}
+.ap__add .gapchips{margin-top:0}
+.ap__add .gapchips .chip{min-width:0;padding:4px 12px}
+.ap__go{margin-top:14px}
+.cal{padding-top:4px}
+.cal__hd{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0;background:none;border:0;color:var(--cream);font:700 15px var(--font);text-align:left;cursor:pointer}
+.cal__hd span{flex:1;min-width:0;overflow-wrap:anywhere}
+.cal__hd svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s var(--ease-soft)}
+.cal__hd[aria-expanded="true"] svg{transform:rotate(180deg)}
+.cal__body:not([hidden]){animation:rise .35s var(--ease-soft) both}
+.cal__body .steps li{overflow-wrap:anywhere}
+.cal__body .steps li+li{margin-top:6px}
+
 /* ---------- reduced motion: no movement, no loops; states swap instantly ---------- */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}

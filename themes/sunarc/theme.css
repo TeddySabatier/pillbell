@@ -366,6 +366,21 @@ html[data-theme="sunarc"] #toast.show{animation:toastIn .4s var(--ease-soft) bot
 .lims__gap legend{float:left;width:100%;padding:0;margin:18px 0 8px}
 .lims__gap .chips{clear:both}
 .lims__gap .chips{margin-top:0;gap:6px}
+/* keep apart from: rule rows, then pick a med + a gap */
+.lims__t small[data-aptsum]{overflow-wrap:anywhere}
+.apt__list{list-style:none;margin:10px 0 0;padding:0}
+.apt__row{display:flex;align-items:center;gap:8px;min-height:48px;border-top:1px dashed var(--rule-dash);padding:2px 0}
+.apt__row:first-child{border-top:0}
+.apt__row .mdot{flex-shrink:0}
+.apt__txt{flex:1;min-width:0;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.apt__txt b{font-weight:700}
+.apt__rm{width:44px;height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:center;border:var(--line) solid var(--ink);border-radius:22px;background:var(--paper);padding:0;cursor:pointer}
+.apt__rm .ic-xred{width:12px;height:12px;fill:none;stroke:var(--alert);stroke-width:2.5;stroke-linecap:round}
+.apt__row.is-new{animation:pop .4s var(--ease-spring) both}
+.apt__row.leaving{animation:chipOut .22s ease-in forwards}
+.apt .select .input{text-overflow:ellipsis}
+.apt__add{margin-top:14px}
+.apt .slip{margin-top:10px}
 .days{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 0}
 .day{width:44px;height:44px;border-radius:22px;border:var(--line) solid var(--ink);background:var(--paper);font:700 14px var(--font-body);color:var(--ink);cursor:pointer;padding:0;transition:background-color .2s}
 .day[aria-pressed="true"]{background:var(--gold)}
@@ -465,6 +480,19 @@ html[data-theme="sunarc"] #toast.show{animation:toastIn .4s var(--ease-soft) bot
 .srow--col{display:block}
 .srow--col .chips{margin-top:8px;gap:6px}
 .srow--col .confirm{margin-top:10px}
+/* settings: the calendar help, folded */
+.cal{border-top:1px dashed var(--rule-dash);padding:0 0 4px}
+.cal__sum{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none;
+  font:700 14px var(--font-body);color:var(--sun-text);text-decoration:underline;text-underline-offset:2px}
+.cal__sum::-webkit-details-marker{display:none}
+.cal__sum svg{width:18px;height:18px;flex-shrink:0;fill:none;stroke:var(--ink);stroke-width:2.2;transition:transform .25s}
+.cal[open] .cal__sum svg{transform:rotate(180deg)}
+.cal__body{padding:0 0 10px;font-size:13px;line-height:1.45;color:var(--ink-2);overflow-wrap:anywhere}
+.cal__body p + p,.cal__body p + h4{margin-top:8px}
+.cal__body h4{margin:10px 0 0;color:var(--ink)}
+.cal__body h4 + p{margin-top:2px}
+.cal[open] .cal__body{animation:rise .4s var(--ease-soft) both}
+.cal__tip{padding:8px 10px;border:var(--line) dashed var(--dash-strong);border-radius:12px;color:var(--ink)}
 .steps{padding-left:18px;margin-top:8px;font-size:13px;line-height:1.5;color:var(--ink)}
 .card.list{padding:4px 16px}
 .linkrow{display:flex;align-items:center;gap:12px;padding:12px 16px;text-decoration:none;color:var(--ink)}

@@ -573,6 +573,33 @@ select.input:disabled,.input:disabled{background:var(--cream);border-color:var(-
 .al.is-hold .al__drop{display:none}
 .whoa__grp + .whoa__grp{margin-top:14px}
 
+/* --- keep apart from (inside Safety limits) --- */
+.apart{margin-top:4px}
+.aprules{margin-top:10px}
+.aprule{max-width:100%;min-width:0;gap:6px;background:var(--cream)}
+.aprule__n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aprule__g{flex-shrink:0;white-space:nowrap;color:var(--ink-2)}
+.apadd{margin-top:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.apadd .select{min-width:0}
+.apadd select.input{text-overflow:ellipsis}
+.apadd__row{display:flex;gap:8px;align-items:center;min-width:0}
+.apadd__row .select{flex:1}
+.apadd__row .btn{flex-shrink:0;height:48px}
+.apadd .err{margin-top:0}
+
+/* --- settings: own calendar help --- */
+.caldet{margin-top:12px;border:2.5px solid var(--ink);border-radius:14px;background:var(--cream)}
+.caldet summary{min-height:44px;display:flex;align-items:center;gap:8px;padding:6px 12px;cursor:pointer;list-style:none;font:700 15px/1.25 var(--font-body);color:var(--ink);border-radius:11px}
+.caldet summary::-webkit-details-marker{display:none}
+.caldet summary .lims__chev{margin-left:auto}
+.caldet[open] summary .lims__chev{transform:rotate(180deg)}
+.caldet summary:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.caldet__body{padding:2px 12px 12px;border-top:2px dashed var(--rule);overflow-wrap:anywhere}
+.caldet[open] .caldet__body{animation:rise .3s var(--ease-soft) both}
+.caldet__body h4{margin:10px 0 0;font:700 12px/1.3 var(--font-body);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
+.srow .caldet__body p{margin-top:6px}
+.srow .caldet__body .caldet__tip{margin-top:10px;padding:8px 10px;border-radius:10px;background:#fff;color:var(--ink);font-weight:600}
+
 /* ---------- reduced motion: no movement, no loops ---------- */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}

@@ -491,3 +491,32 @@ html[data-theme="dailydose"] #ring{background:var(--paper);color:var(--ink);font
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
+
+/* Keep apart from (inside Safety limits) */
+.lims__t span{overflow-wrap:anywhere}
+.apart{margin-top:4px;border-top:1px dotted var(--ink)}
+.apart__list{list-style:none;margin:10px 0 0;padding:0;border:var(--line) solid var(--ink);background:var(--paper)}
+.apart__r{position:relative;display:flex;align-items:center;gap:8px;min-height:48px;padding:2px 2px 2px 10px}
+.apart__r+.apart__r{border-top:1px dotted var(--ink)}
+.apart__n{flex:1;min-width:0;font-size:16px;line-height:1.25;overflow-wrap:anywhere}
+.apart__n .pd{font-weight:700}
+.apart__x{flex-shrink:0}
+.apart__add{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.apart__add .select{width:100%;min-width:0;box-sizing:border-box;text-overflow:ellipsis}
+.apart__row{display:flex;gap:8px;align-items:stretch}
+.apart__row .select{flex:1;min-width:0}
+.apart__row .btn{flex-shrink:0;white-space:nowrap}
+.apart .note{margin-top:10px}
+
+/* Settings: calendar help */
+.cal{margin-top:10px;border:var(--line) solid var(--ink);background:var(--sheet)}
+.cal__s{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;cursor:pointer;list-style:none;font:700 15px/1.2 var(--f-body)}
+.cal__s::-webkit-details-marker{display:none}
+.cal__s span{flex:1;min-width:0}
+.cal__s .chevd{flex-shrink:0;transition:transform .25s}
+.cal[open] .cal__s .chevd{transform:rotate(180deg)}
+.cal__s:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.cal__b{padding:2px 12px 10px;border-top:1px dotted var(--ink);animation:up .3s ease-out both}
+.rw .cal__b p{margin-top:8px;color:var(--ink);overflow-wrap:anywhere}
+.cal__b .k{margin-right:4px}
+.rw .cal__b .cal__x{font-style:italic;color:var(--ink-2)}

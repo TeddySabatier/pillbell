@@ -344,6 +344,33 @@ html[data-theme="strike"] #toast[hidden]{display:none}
 .lims__unit{font-size:15px;color:var(--cream-2);min-width:0}
 .lims__gap{border:0;margin:14px 0 0;padding:0;min-width:0}
 .lims__gap legend{padding:0}
+/* keep apart from other meds: a row per rule (head dot, name, gap, remove), then pick a med + a gap */
+.apart{margin-top:4px;min-width:0}
+.apart__help{margin-bottom:4px!important}
+.apart__list{list-style:none;margin:8px 0 0;padding:0}
+.apart__row{display:flex;align-items:center;gap:10px;min-height:48px;padding-left:2px;border-top:1px dashed var(--dash);animation:rise2 .3s var(--ease-soft) both}
+.apart__row:last-child{border-bottom:1px dashed var(--dash)}
+.apart__row.leaving{animation:popOut .22s ease-in both;pointer-events:none}
+.apart__name{flex:1;min-width:0;font:600 16px/1.3 var(--font-body);color:var(--cream);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apart__gap{flex-shrink:0;font:600 12px/1.3 var(--font-body);letter-spacing:.12em;padding:3px 8px;border-radius:3px;background:var(--yellow);color:var(--night);white-space:nowrap}
+.apart__rm{margin-right:-10px}
+.apart__rm svg{stroke:var(--coral);width:18px;height:18px;stroke-width:3}
+.apart__add{margin-top:12px;min-width:0}
+.apart__add .select{max-width:100%}
+.apart__add select{text-overflow:ellipsis}
+.apart__gaps{border:0;margin:0;padding:0;min-width:0}
+.apart__gaps .chips{margin-top:10px;gap:6px}
+.apart__gaps .chip{min-width:0;padding:0 11px}
+.apart__go{margin-top:12px}
+/* settings: "Keep it in its own calendar" */
+.calhelp{border-top:1px dashed var(--dash)}
+.calhelp__s{list-style:none;display:flex;align-items:center;gap:10px;min-height:48px;cursor:pointer;color:var(--peach);font:500 15px/1.3 var(--font-body);border-radius:4px}
+.calhelp__s::-webkit-details-marker{display:none}
+.calhelp__s .lims__chev{margin-left:auto}
+.calhelp[open] .calhelp__s .lims__chev{transform:rotate(180deg)}
+.calhelp__b{padding:0 0 10px;animation:rise2 .3s var(--ease-soft) both}
+.calhelp__b p{font-size:14px;color:var(--cream-2);line-height:1.45;margin:0 0 8px!important;overflow-wrap:anywhere}
+.calhelp__b h4{margin:10px 0 2px!important;color:var(--peach)}
 .gapchips{margin-top:0}
 .acard{margin-top:12px;padding:4px 14px}
 .acard__row{display:flex;align-items:center;gap:10px;min-height:52px;flex-wrap:wrap}
@@ -555,7 +582,7 @@ html[data-theme="strike"] #ring{background:var(--red);color:var(--night);font-fa
 .whoa__facts{list-style:none;margin:0 0 10px;padding:0}
 .whoa__facts li{display:flex;gap:10px;padding:6px 0;border-top:1px dashed var(--dash);font-size:15px;line-height:1.4;color:var(--cream-2);animation:rise2 .35s var(--ease-soft) both}
 .whoa__facts li + li{animation-delay:.06s}
-.whoa__facts b{color:var(--yellow);letter-spacing:.14em;font-size:13px;width:34px;flex-shrink:0;padding-top:2px;font-weight:600}
+.whoa__facts b{color:var(--yellow);letter-spacing:.14em;font-size:13px;width:56px;flex-shrink:0;padding-top:2px;font-weight:600}
 .whoa__facts strong{color:var(--cream);font-weight:600}
 .whoa__grp + .whoa__grp{margin-top:12px}
 .whoa__fine{font-size:13px;color:var(--dim);line-height:1.4;margin:0 0 14px}
