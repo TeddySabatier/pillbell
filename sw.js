@@ -5,7 +5,7 @@ import * as core from './js/core.js';
 import * as idb from './js/idb.js';
 import { L, setLang } from './js/i18n.js';
 
-const V = 'pillbell-v6-0';
+const V = 'pillbell-v6-1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js', 'js/idb.js', 'js/push.js', 'js/i18n.js',
@@ -49,6 +49,10 @@ self.addEventListener('fetch', e => {
 // The push carries no data: it only means "look now". The worker reads the medications from
 // IndexedDB (the page copies them there on every save), works out what is due, and shows it.
 const SNOOZE = 10 * 60e3;
+// The push server. A local development copy may point elsewhere; the published app only ever talks to
+// the real one, whatever the shared storage says (see js/push.js).
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const apiOf = push => (LOCAL && push?.api) || 'https://push.coupabois.fr';
 
 // The app's data as the page last saved it, plus doses logged from notifications it hasn't applied yet.
 async function loadState() {
@@ -133,7 +137,7 @@ self.addEventListener('notificationclick', e => {
     if (e.action === 'snooze') {
       const until = Date.now() + SNOOZE, push = await idb.get('push');
       try {
-        const r = await fetch(push.api + '/snooze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: push.id, at: until }) });
+        const r = await fetch(apiOf(push) + '/snooze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: push.id, at: until }) });
         if (!r.ok) throw new Error(r.status);
         await idb.update('snooze', v => Object.fromEntries(Object.entries({ ...(v || {}), [key]: until }).filter(([, t]) => t > Date.now() - 864e5)));
       } catch (err) {
@@ -150,9 +154,9 @@ self.addEventListener('pushsubscriptionchange', e => e.waitUntil((async () => {
   if (!push || !(await loadState())) return;
   let sub = e.newSubscription;
   if (!sub) {
-    const { publicKey } = await fetch(push.api + '/health').then(r => r.json());
+    const { publicKey } = await fetch(apiOf(push) + '/health').then(r => r.json());
     sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
   }
-  await fetch(push.api + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  await fetch(apiOf(push) + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id: push.id, subscription: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, slots: core.pushSlots() }) });
 })().catch(() => {})));

@@ -16,7 +16,11 @@ import * as idb from './idb.js';
 import { L } from './i18n.js';
 
 // localStorage 'pillbell.api' points a development copy at a local server (node server/server.mjs).
-export const API = localStorage.getItem('pillbell.api') || 'https://push.coupabois.fr';
+// Only honoured when the app itself runs on this computer: on teddysabatier.github.io every other Pages
+// site of the account shares this storage, and must not be able to redirect the app's requests.
+export const DEFAULT_API = 'https://push.coupabois.fr';
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+export const API = (LOCAL && localStorage.getItem('pillbell.api')) || DEFAULT_API;
 const KEY = 'pillbell.push';   // { on, id, sig, at, err }: kept out of core's data so backups never carry the device id
 let P = read();
 let busy = false;

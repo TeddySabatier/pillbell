@@ -81,9 +81,20 @@ To install it on the droplet, see [DEPLOY.md](DEPLOY.md).
 characters). `tz` is an IANA time zone (`Europe/Paris`). `days` uses 0 = Sunday, like JavaScript's
 `getDay()`. One slot per distinct time/days/end combination, at most 400; malformed slots are dropped.
 
+Only the subscription's `endpoint` is stored (a plain https string on a known push service, no
+`user:password@`, at most 1 KB); its `keys` are ignored, since pushes carry no data. `tz` is stored under
+its canonical name (`europe/paris` becomes `Europe/Paris`); offsets like `+05:30` are refused. The body
+must be a JSON object.
+
+Clean-up, since anyone can register a device: a 404/410 from the push service removes it at once; 5 other
+refused pushes in a row remove it; a device with nothing left to push (every slot ended, no snooze) that
+hasn't been updated for 7 days is removed (checked hourly, at start, and before answering `full`). A
+phone whose pushes keep being accepted is never removed. In front of all this, nginx limits each IP
+address to 30 requests a minute (see DEPLOY.md, step 6).
+
 Errors are JSON `{ error }`: 400 for a bad field (`id`, `subscription`, `tz`, `slots`, `at`) or bad JSON,
 403 for a foreign `Origin`, 404 `unknown id` on `/snooze` (the app then subscribes again) or an unknown
-path, 413 for a body over 64 KB, 503 `full` when `MAX_DEVICES` (default 200) devices are already known.
+path, 413 for a body over 64 KB (behind nginx: its own limit, 32 KB), 503 `full` when `MAX_DEVICES` (default 200) devices are already known.
 
 ## The scheduler
 
@@ -91,7 +102,8 @@ A timer fires one second after each minute starts. For every device it turns "no
 local time with `Intl.DateTimeFormat` (so daylight saving time is handled for us). If a slot matches
 that time, weekday and end date, it pushes. Snoozes whose time has come are pushed and removed. A device
 gets at most one push per tick. The server stores the last minute it handled, so after a restart or a
-late timer it catches up on the minutes it missed, up to 10 minutes back.
+late timer it catches up on the minutes it missed, up to 10 minutes back. Each push has a 20 s deadline; a 429 answer pauses
+that push service for the `Retry-After` it gives (at most an hour).
 
 Daylight saving edge cases: a slot at 02:30 is skipped on the spring-forward night and pushed twice in
 autumn. The service worker only shows doses that are really due, one notification per dose, so the second

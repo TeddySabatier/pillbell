@@ -7,22 +7,36 @@
 //   TTL: <seconds>      how long the push service keeps the message if the phone is offline
 //   Urgency: high       deliver now, even in battery saver / doze
 //   no body             nothing to encrypt; the service worker builds the notification from the phone's data
-import { createPrivateKey, sign } from 'node:crypto';
+import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import https from 'node:https';
 
 // Push services we agree to POST to. A subscription's endpoint comes from the browser, but our API is
 // public, so anyone could send us "endpoint": "https://some-internal-host/..." and make this server
 // request it (server-side request forgery). Only these hosts are accepted.
 export const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^web\.push\.apple\.com$/, /^[\w-]+\.notify\.windows\.com$/];
+// Returns the normalised endpoint URL, or null. Only a plain string, https, default port, no user:password@,
+// a reasonable length, and one of the hosts above.
 export const okEndpoint = s => {
-  try { const u = new URL(s); return u.protocol === 'https:' && !u.port && PUSH_HOSTS.some(r => r.test(u.hostname)); } catch { return false; }
+  if (typeof s !== 'string' || s.length > 1024) return null;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' && !u.port && !u.username && !u.password && PUSH_HOSTS.some(r => r.test(u.hostname)) ? u.href : null;
+  } catch { return null; }
 };
 
 export function vapid({ publicKey, privateKey, subject }) {
   const pub = Buffer.from(publicKey, 'base64url');
   if (pub.length !== 65 || pub[0] !== 4) throw new Error('VAPID_PUBLIC is not a P-256 public key (run vapid-keys.mjs)');
   // node wants the key as a JWK: the private number d plus the public point (x, y)
-  const key = createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', d: privateKey, x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') } });
+  const jwk = { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') };
+  const key = createPrivateKey({ format: 'jwk', key: { ...jwk, d: privateKey } });
+  // node accepts a private number from one key pair with the public point of another; every push would
+  // then fail with 403 and no clear reason. Sign once and check it with the public key, at start-up.
+  const probe = Buffer.from('pillbell'), probeSig = sign('sha256', probe, { key, dsaEncoding: 'ieee-p1363' });
+  if (!verify('sha256', probe, { key: createPublicKey({ format: 'jwk', key: jwk }), dsaEncoding: 'ieee-p1363' }, probeSig)) {
+    throw new Error('VAPID_PRIVATE does not belong to VAPID_PUBLIC (copy both lines from the same vapid-keys.mjs run)');
+  }
+  if (!/^(mailto:\S+@\S+|https:\/\/\S+)$/.test(subject)) throw new Error('VAPID_SUBJECT must be mailto:you@example.com or an https:// URL (Apple refuses anything else)');
   const cache = new Map();   // audience -> { jwt, exp }; one token per push service, reused for an hour
 
   // The JWT: base64url(header) . base64url(claims) . base64url(signature)
@@ -39,6 +53,8 @@ export function vapid({ publicKey, privateKey, subject }) {
     // not the DER encoding node produces by default.
     const sig = sign('sha256', Buffer.from(data), { key, dsaEncoding: 'ieee-p1363' });
     const jwt = `${data}.${sig.toString('base64url')}`;
+    for (const [a, v] of cache) if (v.exp - now <= 3600) cache.delete(a);   // stale tokens go
+    if (cache.size > 50) cache.clear();   // a flood of Windows subdomains can't grow it for ever
     cache.set(aud, { jwt, exp });
     return jwt;
   }
@@ -52,14 +68,19 @@ export function vapid({ publicKey, privateKey, subject }) {
       ...(topic ? { Topic: topic } : {})   // a newer push with the same topic replaces an undelivered older one
     };
     return new Promise((resolve, reject) => {
+      // timeout = 15 s of silence; the deadline caps the whole exchange, so a response that trickles
+      // in byte by byte can't hold the scheduler (which waits for every push of the minute).
+      const deadline = setTimeout(() => req.destroy(new Error('deadline')), 20000);
+      const done = f => v => { clearTimeout(deadline); f(v); };
       const req = https.request(url, { method: 'POST', headers, timeout: 15000 }, res => {
         let body = '';
         res.setEncoding('utf8');
-        res.on('data', c => { if (body.length < 2000) body += c; });
-        res.on('end', () => resolve({ status: res.statusCode, body }));
+        res.on('data', c => { body += c; if (body.length > 2000) { body = body.slice(0, 2000); res.destroy(); done(resolve)({ status: res.statusCode, body, retryAfter: res.headers['retry-after'] }); } });
+        res.on('end', () => done(resolve)({ status: res.statusCode, body, retryAfter: res.headers['retry-after'] }));
+        res.on('error', done(reject));
       });
       req.on('timeout', () => req.destroy(new Error('timeout')));
-      req.on('error', reject);
+      req.on('error', done(reject));
       req.end();
     });
   }

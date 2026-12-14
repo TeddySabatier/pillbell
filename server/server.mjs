@@ -1,8 +1,9 @@
 // Pillbell push server: remembers when each device has doses, and wakes it with an empty push at
 // those minutes. No dependencies; Node 18 or newer.
 //
-// What it stores per device (and nothing else): a random id the app made up, the push subscription
-// (endpoint URL + keys), the time zone, the dose times ("slots") and pending snoozes. No medication
+// What it stores per device (and nothing else): a random id the app made up, the push endpoint URL,
+// the time zone, the dose times ("slots"), pending snoozes, and push bookkeeping (created, updated,
+// last successful push, failures in a row). No medication
 // names, no doses taken: the phone keeps those, and builds the notification text itself.
 //
 // Settings come from the environment (see pillbell-push.env.example):
@@ -16,7 +17,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { vapid, okEndpoint } from './webpush.mjs';
-import { validTz, cleanSlots, slotDue } from './schedule.mjs';
+import { canonTz, cleanSlots, slotDue, hasFuture } from './schedule.mjs';
 
 const env = process.env;
 const PORT = Number(env.PORT) || 8787;
@@ -29,24 +30,42 @@ if (!env.VAPID_PUBLIC || !env.VAPID_PRIVATE || !env.VAPID_SUBJECT) {
   console.error('Missing VAPID_PUBLIC, VAPID_PRIVATE or VAPID_SUBJECT. Run "node vapid-keys.mjs" and put them in the env file.');
   process.exit(1);
 }
-const push = vapid({ publicKey: env.VAPID_PUBLIC, privateKey: env.VAPID_PRIVATE, subject: env.VAPID_SUBJECT });
+let push;
+try { push = vapid({ publicKey: env.VAPID_PUBLIC, privateKey: env.VAPID_PRIVATE, subject: env.VAPID_SUBJECT }); }
+catch (e) { console.error(e.message); process.exit(1); }
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const short = id => String(id).slice(0, 6);
 
 // ---------- store: one JSON file ----------
-// Written to a temporary file and renamed over the old one: a rename is atomic, so a crash halfway
-// through a write never leaves a half-written (unreadable) file behind.
-let db = { devices: {}, lastMinute: 0 };
-try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch (e) { if (e.code !== 'ENOENT') throw e; }
-let saveT = null;
-function save() {
-  clearTimeout(saveT);
-  saveT = setTimeout(() => {
-    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-    fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(db));
-    fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
-  }, 200);
+// Written to a temporary file, flushed to disk, then renamed over the old one: a rename is atomic, so a
+// crash or power cut halfway through never leaves a half-written file behind.
+// devices has no prototype, so ids like "__defineGetter__" are plain missing keys, not inherited functions.
+let db = { devices: Object.create(null), lastMinute: 0 };
+try {
+  const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  db = { lastMinute: Number(raw.lastMinute) || 0, devices: Object.create(null) };
+  for (const [id, d] of Object.entries(raw.devices || {})) if (d?.sub?.endpoint) db.devices[id] = { ...d, sub: { endpoint: d.sub.endpoint } };   // older versions also kept the keys
+} catch (e) {
+  if (e.code !== 'ENOENT') {
+    // Unreadable file: keep it for a look, start empty (phones send their data again within a day).
+    const bad = `${DATA_FILE}.corrupt-${Date.now()}`;
+    try { fs.renameSync(DATA_FILE, bad); } catch { /* nothing to move */ }
+    console.error(`DATA FILE UNREADABLE (${e.message}): moved to ${bad}, starting with no devices`);
+  }
 }
+const has = id => Object.hasOwn(db.devices, id);
+function writeNow() {
+  try {
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    const fd = fs.openSync(DATA_FILE + '.tmp', 'w');
+    try { fs.writeSync(fd, JSON.stringify(db)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
+  } catch (e) { log('save error', e.message); }   // never let a failed write take the service down
+}
+// Grouped: many changes within 200 ms make one write. The first change starts the timer and later ones
+// don't push it back, so a stream of requests can't keep the data in memory only.
+let saveT = null;
+function save() { if (!saveT) saveT = setTimeout(() => { saveT = null; writeNow(); }, 200); }
 
 // ---------- HTTP ----------
 // CORS: the browser only lets the published app call us if our answer names its origin. It is not
@@ -68,7 +87,12 @@ function readJson(req) {
     let body = '';
     req.setEncoding('utf8');
     req.on('data', c => { body += c; if (body.length > 64e3) { reject(Object.assign(new Error('too big'), { status: 413 })); req.destroy(); } });
-    req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch { reject(Object.assign(new Error('bad json'), { status: 400 })); } });
+    req.on('end', () => {
+      let v;
+      try { v = JSON.parse(body || '{}'); } catch { return reject(Object.assign(new Error('bad json'), { status: 400 })); }
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return reject(Object.assign(new Error('bad json'), { status: 400 }));
+      resolve(v);
+    });
     req.on('error', reject);
   });
 }
@@ -80,24 +104,31 @@ const routes = {
   // { id, subscription: {endpoint, keys}, tz, slots: [{t, days, end?}] }: create or replace a device
   'POST /subscribe': b => {
     if (!okId(b.id)) return [400, { error: 'id' }];
-    if (!b.subscription || !okEndpoint(b.subscription.endpoint)) return [400, { error: 'subscription' }];
-    if (typeof b.tz !== 'string' || !validTz(b.tz)) return [400, { error: 'tz' }];
+    const endpoint = b.subscription && typeof b.subscription === 'object' && okEndpoint(b.subscription.endpoint);
+    if (!endpoint) return [400, { error: 'subscription' }];
+    const tz = canonTz(b.tz);
+    if (!tz) return [400, { error: 'tz' }];
     const slots = cleanSlots(b.slots);
     if (!slots) return [400, { error: 'slots' }];
-    const old = db.devices[b.id];
-    if (!old && Object.keys(db.devices).length >= MAX_DEVICES) return [503, { error: 'full' }];
+    const old = has(b.id) ? db.devices[b.id] : null;
+    if (!old) {
+      purge();   // make room from dead entries before refusing anyone
+      if (Object.keys(db.devices).length >= MAX_DEVICES) return [503, { error: 'full' }];
+    }
+    // Only the endpoint is kept: pushes carry no data, so the subscription's encryption keys are never
+    // needed (and storing client JSON as is let a deeply nested value crash the save).
     db.devices[b.id] = {
-      sub: { endpoint: b.subscription.endpoint, keys: b.subscription.keys || {} },
-      tz: b.tz, slots, snoozes: old?.snoozes || [], created: old?.created || Date.now(), updated: Date.now()
+      sub: { endpoint }, tz, slots, snoozes: old?.snoozes || [],
+      created: old?.created || Date.now(), updated: Date.now(), lastOk: old?.lastOk || 0, fails: old && old.sub.endpoint === endpoint ? old.fails || 0 : 0
     };
     save();
-    log(old ? 'updated' : 'subscribed', short(b.id), b.tz, `${slots.length} slots`, new URL(b.subscription.endpoint).host);
+    log(old ? 'updated' : 'subscribed', short(b.id), tz, `${slots.length} slots`, new URL(endpoint).host);
     return [200, { ok: true, slots: slots.length }];
   },
 
   // { id, at }: one extra push at that moment (ms since 1970). The app also uses it, with at = now, for a test.
   'POST /snooze': b => {
-    const dev = okId(b.id) && db.devices[b.id];
+    const dev = okId(b.id) && has(b.id) && db.devices[b.id];
     if (!dev) return [404, { error: 'unknown id' }];
     const at = Number(b.at), now = Date.now();
     if (!(at > now - 5 * MIN && at < now + 864e5)) return [400, { error: 'at' }];
@@ -109,10 +140,7 @@ const routes = {
 
   'POST /unsubscribe': b => {
     if (!okId(b.id)) return [400, { error: 'id' }];
-    const had = !!db.devices[b.id];
-    delete db.devices[b.id];
-    save();
-    if (had) log('unsubscribed', short(b.id));
+    if (has(b.id)) { delete db.devices[b.id]; save(); log('unsubscribed', short(b.id)); }
     return [200, { ok: true }];
   }
 };
@@ -140,6 +168,24 @@ const server = http.createServer(async (req, res) => {
 // 127.0.0.1 only: unreachable from the internet except through nginx, which adds HTTPS.
 server.listen(PORT, '127.0.0.1', () => log(`pillbell push listening on 127.0.0.1:${PORT}, ${Object.keys(db.devices).length} devices, origins ${ORIGINS.join(' ')}`));
 
+// ---------- clean-up ----------
+// Without accounts, anyone can register a device; these rules make sure junk doesn't stay:
+//   - the push service says the subscription is gone (404/410): removed at once (in tick)
+//   - 5 refused pushes in a row (other 4xx): removed (in tick)
+//   - nothing left to push (every slot ended, no snooze) and untouched for 7 days: removed here
+// A real phone whose doses keep arriving is never removed, however long the app stays closed.
+const FAILS_MAX = 5, IDLE = 7 * 864e5;
+function purge(now = Date.now()) {
+  let n = 0;
+  for (const [id, dev] of Object.entries(db.devices)) {
+    try {
+      if (now - (dev.updated || 0) > IDLE && !dev.snoozes?.length && !hasFuture(dev.slots, dev.tz, now)) { delete db.devices[id]; n++; }
+    } catch { delete db.devices[id]; n++; }   // a record that can't even be read
+  }
+  if (n) { save(); log('purged', n); }
+}
+const paused = new Map();   // push service origin -> until (ms), after a 429 Too Many Requests
+
 // ---------- scheduler ----------
 // Wakes a second after every minute starts. It remembers the last minute it handled, so a late timer
 // or a restart catches up on the minutes it missed (up to 10; older ones are no use to anyone).
@@ -149,21 +195,39 @@ async function tick() {
   from = Math.max(from, cur - 9 * MIN);
   const due = new Set();
   for (const [id, dev] of Object.entries(db.devices)) {
-    for (let m = from; m <= cur; m += MIN) if (slotDue(dev, m)) due.add(id);
-    if (dev.snoozes.some(t => t <= now)) { due.add(id); dev.snoozes = dev.snoozes.filter(t => t > now); }
+    try {   // one broken record must not stop everyone else's pushes
+      for (let m = from; m <= cur; m += MIN) if (slotDue(dev, m)) due.add(id);
+      if (dev.snoozes.some(t => t <= now)) { due.add(id); dev.snoozes = dev.snoozes.filter(t => t > now); }
+    } catch (e) { log('bad device', short(id), e.message); }
   }
   db.lastMinute = cur;
   save();
+  if (new Date(cur).getUTCMinutes() === 0) purge(now);   // once an hour
   await Promise.all([...due].map(async id => {
     const dev = db.devices[id];
+    if (!dev) return;   // removed by the hourly clean-up a moment ago
+    const origin = new URL(dev.sub.endpoint).origin;
+    if ((paused.get(origin) || 0) > Date.now()) return log('push skipped', short(id), 'push service asked to slow down');
+    const same = () => db.devices[id] === dev;   // the device may have re-subscribed while we waited
     try {
       // TTL 2 h: a dose counts as due for 2 h in the app, so a push that waited longer is no use
       const r = await push.send(dev.sub, { ttl: 7200, urgency: 'high' });
       if (r.status === 404 || r.status === 410) {   // the browser dropped this subscription: forget the device
-        delete db.devices[id]; save();
+        if (same()) { delete db.devices[id]; save(); }
         log('gone', short(id), r.status);
-      } else if (r.status >= 400) log('push failed', short(id), r.status, r.body.slice(0, 200));
-      else log('pushed', short(id), r.status);
+      } else if (r.status === 429) {
+        const wait = Math.min(Number(r.retryAfter) || 60, 3600) * 1000;
+        paused.set(origin, Date.now() + wait);
+        log('push failed', short(id), 429, `pausing ${new URL(origin).host} for ${wait / 1000}s`);
+      } else if (r.status >= 400) {
+        dev.fails = (dev.fails || 0) + 1;
+        if (dev.fails >= FAILS_MAX && same()) { delete db.devices[id]; log('removed', short(id), `${FAILS_MAX} refused pushes in a row`); }
+        else log('push failed', short(id), r.status, r.body.slice(0, 200));
+        save();
+      } else {
+        dev.fails = 0; dev.lastOk = Date.now(); save();
+        log('pushed', short(id), r.status);
+      }
     } catch (e) { log('push error', short(id), e.message); }
   }));
 }
@@ -172,9 +236,5 @@ function loop() {
 }
 loop();
 
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
-  clearTimeout(saveT);
-  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-  fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(db)); fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
-  process.exit(0);
-});
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { clearTimeout(saveT); writeNow(); process.exit(0); });
+purge();
