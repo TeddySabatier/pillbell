@@ -5,7 +5,7 @@ import * as core from './js/core.js';
 import * as idb from './js/idb.js';
 import { L, setLang } from './js/i18n.js';
 
-const V = 'pillbell-v6-1';
+const V = 'pillbell-v6-2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/base.css', 'js/main.js', 'js/core.js', 'js/themes.js', 'js/idb.js', 'js/push.js', 'js/i18n.js',
